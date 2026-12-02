@@ -99,7 +99,8 @@ jobs:
           interrupt() {
             local seen="" signaled="" alive=""
             for _ in $(seq 1 100); do
-              seen=$(printf '%s\n' $seen $(tree "$1") | sort -u)
+              # Rescan from every pid seen so far, so a reparented child's new children are found.
+              seen=$(printf '%s\n' $seen $(for p in "$1" $seen; do tree "$p"; done) | sort -u)
               alive=$(live $seen)
               [ -z "$alive" ] && return 0
               for p in $alive; do
