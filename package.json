@@ -14,6 +14,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "prices",
     "src",
     "types"
   ],
@@ -23,10 +24,12 @@
     "typecheck": "tsc -p .",
     "build:types": "tsc -p tsconfig.build.json",
     "prepack": "npm run build:types",
-    "size": "node scripts/size.mjs"
+    "size": "node scripts/size.mjs",
+    "prices:check": "node scripts/prices.mjs check"
   },
   "dependencies": {
-    "@pwngh/economy-lab": "0.7.0"
+    "@pwngh/economy-lab": "0.7.0",
+    "@pwngh/money": "0.3.0"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

@@ -5,9 +5,11 @@ import { promo, refund as refund_, spend, spendable, toAmount, topUp } from '@pw
 
 import { app, openEconomy } from './helpers.js';
 import { presets } from './presets/index.js';
+import { ANTHROPIC_PRICES, AT_COST, priceTable, quote, rateTable } from './prices.js';
 
 /** @import { Amount, Boot, Clock, Outcome, Store } from '@pwngh/economy-lab' */
 /** @import { Preset } from './helpers.js' */
+/** @import { PriceTable, Quote, Rates, Usage } from './prices.js' */
 
 /** Minor units in one credit. Amounts are credits with at most two decimals. */
 const MINOR = 100n;
@@ -22,6 +24,10 @@ const HOUSE = 'app-credits';
  * @property {string | Store} [database] A PostgreSQL URL loaded with economy-lab's schema, or an
  *   economy-lab store. Default: an in-memory journal, lost when the process stops.
  * @property {Clock} [clock] Clock to use. Default: wall time.
+ * @property {string | URL | object} [prices] The provider's prices: a path to a price table file, or the
+ *   table. Default: the Anthropic table App Credits ships.
+ * @property {string | URL | object} [rates] What the app charges, in credits: a path or the object.
+ *   Default: one credit is one US cent, at the provider's cost.
  */
 
 /**
@@ -115,7 +121,8 @@ function requireText(value, name) {
  * Opens App Credits: an economy-lab journal with a preset's settings and the verbs an app calls.
  * @param {AppCreditsOptions} [options]
  */
-export async function appCredits({ preset = 'ai', database, clock } = {}) {
+export async function appCredits({ preset = 'ai', database, clock, prices, rates } = {}) {
+  const tables = { prices: priceTable(prices ?? ANTHROPIC_PRICES), rates: rateTable(rates ?? AT_COST) };
   const chosen = typeof preset === 'string' ? presets[/** @type {keyof typeof presets} */ (preset)] : preset;
   if (!chosen) throw new TypeError(`Unknown preset ${String(preset)}. Choose one of: ${Object.keys(presets).join(', ')}.`);
   /** @type {Boot} */
@@ -350,6 +357,19 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
     refund,
 
     balance,
+
+    /** The provider price table and the app's rates in use. */
+    prices: tables.prices,
+    rates: tables.rates,
+
+    /**
+     * Prices one model call from its usage: the credits to charge and the provider's cost. Throws a
+     * `PriceError` with `MISSING_PRICE` when the model, a used category or a modifier has no price.
+     * @param {string} model The model ID.
+     * @param {Usage} usage The response's `usage`, or a worst case in the same shape.
+     * @returns {Quote}
+     */
+    quote: (model, usage) => quote(tables, model, usage),
 
     /**
      * A user's receipts, newest first, read from the committed journal.
