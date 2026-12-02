@@ -93,11 +93,14 @@ jobs:
           export npm_config_cache="$RUNNER_TEMP/npm-cache-interrupted"
           setsid npm start --silent < /dev/null > stopped.log 2>&1 &
           pid=$!
-          for _ in $(seq 1 300); do pgrep -g "$pid" -f 'npm ci' > /dev/null && break; sleep 0.01; done
-          pgrep -g "$pid" -f 'npm ci'
-          kill -INT -- "-$pid"
-          for _ in $(seq 1 100); do pgrep -g "$pid" > /dev/null || break; sleep 0.1; done
-          if pgrep -g "$pid"; then echo 'the interrupted install is still running'; exit 1; fi
+          # Ctrl-C reaches the whole process group, as it does in a terminal.
+          group=$(ps -o pgid= -p "$pid" | tr -d ' ')
+          test "$group" != "$(ps -o pgid= -p $$ | tr -d ' ')"
+          for _ in $(seq 1 300); do pgrep -g "$group" -f 'npm ci' > /dev/null && break; sleep 0.01; done
+          pgrep -g "$group" -f 'npm ci'
+          kill -INT -- "-$group"
+          for _ in $(seq 1 100); do pgrep -g "$group" > /dev/null || break; sleep 0.1; done
+          if pgrep -g "$group"; then echo 'the interrupted install is still running'; exit 1; fi
           wait "$pid" || true
           cat stopped.log
           test ! -f node_modules/.package-lock.json
