@@ -2,18 +2,21 @@
 
 import { test } from 'node:test';
 
-import { postgresStore } from '@pwngh/economy-lab/engines/postgres';
+import { manualClock as testClock, openEconomy } from '@pwngh/app-credits';
 
-import { openEconomy } from '@pwngh/app-credits';
-
-/** A clock the test moves by hand. */
-export const testClock = (start = Date.UTC(2026, 0, 1)) => {
-  let now = start;
-  return { now: () => now, advance: (ms) => (now += ms) };
-};
+// economy-lab 0.7.0 ships the PostgreSQL store; later versions move it to @pwngh/economy-postgres.
+async function loadPostgresStore() {
+  try {
+    return (await import('@pwngh/economy-postgres')).postgresStore;
+  } catch (error) {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND' || !String(error.message).includes("'@pwngh/economy-postgres'")) throw error;
+    return (await import('@pwngh/economy-lab/engines/postgres')).postgresStore;
+  }
+}
 
 const stores = [['memory', async () => undefined]];
 if (process.env.DATABASE_URL) {
+  const postgresStore = await loadPostgresStore();
   stores.push([
     'postgres',
     (clock) =>
@@ -27,15 +30,15 @@ if (process.env.DATABASE_URL) {
   throw new Error('CI must set DATABASE_URL so the preset tests also run on PostgreSQL.');
 }
 
-/** One test per store: `run` gets a fresh economy for the preset and the clock it runs on. */
+/** One test per store: `run` gets a fresh economy for the preset, its clock and its worker. */
 export function eachStore(title, preset, run) {
   for (const [name, open] of stores) {
     test(`${title} (${name})`, async () => {
       const clock = testClock();
       const store = await open(clock);
-      const { economy } = await openEconomy(preset, { store, clock });
+      const { economy, worker } = await openEconomy(preset, { store, clock });
       try {
-        await run(economy, clock);
+        await run(economy, clock, worker);
       } finally {
         await economy.close();
       }

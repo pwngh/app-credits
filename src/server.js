@@ -5,13 +5,14 @@ import { Readable } from 'node:stream';
 
 import { createServer as createApi } from '@pwngh/economy-lab/server';
 
-import { openEconomy } from './helpers.js';
+import { manualClock, openEconomy } from './helpers.js';
 
 /** The preset's example run on a fresh memory journal, read back as receipt rows. */
 export async function receipt(preset) {
-  const { economy } = await openEconomy(preset);
+  const clock = manualClock();
+  const { economy, worker } = await openEconomy(preset, { clock });
   try {
-    return (await preset.example(economy)).rows;
+    return (await preset.example(economy, { worker, clock })).rows;
   } finally {
     await economy.close();
   }

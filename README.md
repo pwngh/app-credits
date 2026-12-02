@@ -32,7 +32,7 @@ It is new, and small on purpose. This is what stands behind it today:
 - CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 0.85 to 0.96 seconds, install included. A second run, which asks nothing, took 0.32 seconds.
 - CI also stops `npm start` with Ctrl-C while `npm ci` is running and checks that the next run installs and starts.
 - On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 10.7, 0.8 and 0.8 seconds. Warm starts took 0.25 seconds.
-- `npm run size` counts 657 lines of code in 15 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.4%.
+- `npm run size` counts 811 lines of code in 19 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.4%.
 - A clean install is 15 packages. economy-lab's own lockfile has 490.
 
 ## Quick start
@@ -68,8 +68,10 @@ Each preset is one file of economy-lab settings and one test. Each test runs on 
 | `tipping` | Buy 200 credits, tip 50, replay the tip: fan 150, creator 45 pending, platform 5. One tip, one fee. |
 | `game` | Fund 500 coins, buy a 120-coin sword and retry: 380 left, one sword. A 400-coin upgrade is refused. |
 | `api-usage` | 100 prepaid units, three 4-unit jobs with the third replayed: 88 left. An 89-unit job is refused and the balance stays at 88. |
+| `store` | 80 credits and 20 points; pay 50 as 30 and 20; refund 10 as 6 and 4, once. A 41 refund is refused. Needs a newer economy-lab. |
+| `loyalty` | Grant 100 points, redeem 30 for a reward, expire the other 70 twice: 0 points, one reward, no seller earnings. Needs a newer economy-lab. |
 
-The online store and loyalty presets are dropped for now. economy-lab 0.7.0 has no partial refund and no redemption that pays no seller. [doc/gaps.md](doc/gaps.md) has the details.
+The `store` and `loyalty` presets need economy-lab changes that are not published yet. [doc/gaps.md](doc/gaps.md) has the details.
 
 ## Use in your app
 
