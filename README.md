@@ -16,7 +16,7 @@ that prints a receipt from its own ledger.
 </div>
 
 <p align="center">
-  <img src="doc/assets/demo.svg" width="665" alt="A terminal where a clean clone runs npm start, installs 15 packages, asks which preset, picks 1, prints a marketplace receipt read from the journal and App running at http://127.0.0.1:3000">
+  <img src="doc/assets/demo.svg" width="665" alt="A terminal where a clean clone runs npm start, installs 18 packages, asks which preset, picks 1, prints a marketplace receipt read from the journal and App running at http://127.0.0.1:3000">
 </p>
 <p align="center"><sub>Real output from a clean clone with an empty npm cache on December 2, 2026. The answer typed was 1. Only npm's progress spinner is removed.</sub></p>
 
@@ -28,12 +28,12 @@ App Credits is a small app on top of [`@pwngh/economy-lab`](https://github.com/p
 
 It is new and small on purpose. These are the measurements so far:
 
-- `npm test` runs 11 tests in CI, and 11 pass with 0 skipped. They are each kept preset's test on memory and on PostgreSQL 16, plus three startup tests.
-- CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 0.85 to 0.96 seconds, install included. A second run, which asks nothing, took 0.32 seconds.
+- `npm test` runs 13 tests in CI, and 13 pass with 0 skipped. They are each kept preset's test on memory and on PostgreSQL 16, three startup tests and two tests of the packed TypeScript types.
+- CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 1.17 to 1.29 seconds, install included. A second run, which asks nothing, took 0.33 seconds.
 - CI also stops `npm start` with Ctrl-C while `npm ci` is running and checks that the next run installs and starts.
-- On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 10.7, 0.8 and 0.8 seconds. Warm starts took 0.25 seconds.
-- `npm run size` counts 652 lines of code in 15 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.4%.
-- A clean install is 15 packages. economy-lab's own lockfile has 490.
+- On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 1.01, 0.99 and 1.03 seconds. Warm starts took 0.25 seconds.
+- `npm run size` counts 976 lines of code in 16 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.5%.
+- A clean install is 18 packages, TypeScript and Node's types included. economy-lab's own lockfile has 490.
 
 ## Quick start
 
