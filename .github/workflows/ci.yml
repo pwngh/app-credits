@@ -91,22 +91,39 @@ jobs:
           cd "$dir"
           echo '{ "preset": "game" }' > app-credits.config.json
           export npm_config_cache="$RUNNER_TEMP/npm-cache-interrupted"
-          npm start --silent < /dev/null > stopped.log 2>&1 &
+          tree() { echo "$1"; for child in $(pgrep -P "$1"); do tree "$child"; done; }
+          # Live (not zombie) processes among the given pids.
+          live() { for p in "$@"; do s=$(ps -o stat= -p "$p") && [ "${s#Z}" = "$s" ] && echo "$p"; done; true; }
+          # Ctrl-C as a terminal sends it: SIGINT once to every process npm start started, including
+          # any started meanwhile. Fails if any is still running after 10 seconds.
+          interrupt() {
+            local seen="" signaled="" alive=""
+            for _ in $(seq 1 100); do
+              # Rescan from every pid seen so far, so a reparented child's new children are found.
+              seen=$(printf '%s\n' $seen $(for p in "$1" $seen; do tree "$p"; done) | sort -u)
+              alive=$(live $seen)
+              [ -z "$alive" ] && return 0
+              for p in $alive; do
+                case " $signaled " in *" $p "*) ;; *) kill -INT "$p" 2>/dev/null || true; signaled="$signaled $p" ;; esac
+              done
+              sleep 0.1
+            done
+            ps -o pid,args -p "$(echo $alive | tr ' ' ,)"; echo 'still running after Ctrl-C'; return 1
+          }
+          installing() { ps -o args= -p "$(tree "$1" | paste -sd, -)" | grep -q 'npm ci'; }
+
+          npm start < /dev/null > stopped.log 2>&1 &
           pid=$!
-          for _ in $(seq 1 300); do pgrep -f 'npm ci' > /dev/null && break; sleep 0.01; done
-          ps -eo pid,pgid,args | grep -E 'npm|start.mjs' | grep -v grep
-          # What Ctrl-C in a terminal reaches: the installer and the start script.
-          pkill -INT -f 'npm ci'
-          pkill -INT -f 'node start.mjs' || true
-          for _ in $(seq 1 100); do pgrep -f 'npm ci|node start.mjs' > /dev/null || break; sleep 0.1; done
-          if pgrep -fl 'npm ci|node start.mjs'; then echo 'the interrupted install is still running'; exit 1; fi
+          for _ in $(seq 1 500); do installing "$pid" && break; sleep 0.01; done
+          installing "$pid"
+          interrupt "$pid"
           wait "$pid" || true
           cat stopped.log
           test ! -f node_modules/.package-lock.json
-          npm start --silent < /dev/null > rerun.log 2>&1 &
+          npm start < /dev/null > rerun.log 2>&1 &
           pid=$!
           for _ in $(seq 1 600); do grep -q 'App running' rerun.log && break; sleep 0.1; done
-          pkill -INT -f 'node start.mjs' || true
+          interrupt "$pid"
           wait "$pid" || true
           cat rerun.log
           grep -q 'Installing dependencies' rerun.log
