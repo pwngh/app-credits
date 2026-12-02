@@ -1,0 +1,113 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app_credits
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d app_credits"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://app:app@localhost:5432/app_credits
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - run: npm test
+      - run: npm run size
+
+  # Clean clones with empty npm caches, the way a developer first meets it.
+  clean-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: npm start for each preset, each in a fresh clone
+        shell: bash
+        run: |
+          # In a clone: npm start until "App running", then Ctrl-C. Checks the receipt line.
+          until_running() {
+            local dir=$1 want=$2; shift 2
+            local began=$(date +%s.%N)
+            (cd "$dir" && exec setsid npm start --silent -- "$@" < /dev/null > run.log 2>&1) &
+            local pid=$!
+            for _ in $(seq 1 600); do
+              grep -q 'App running' "$dir/run.log" && break
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.1
+            done
+            echo "seconds to App running: $(awk "BEGIN { print $(date +%s.%N) - $began }")" >> "$dir/run.log"
+            kill -INT -- "-$pid" 2>/dev/null || true
+            wait "$pid" || true
+            cat "$dir/run.log"
+            grep -q 'App running' "$dir/run.log" && grep -Eq "$want" "$dir/run.log"
+          }
+          declare -A receipt=(
+            [marketplace]='Buyer has left +700 credits'
+            [tipping]='Fan keeps +150 credits'
+            [game]='Player has left +380 coins'
+            [api-usage]='Units left +88 units'
+          )
+          for preset in marketplace tipping game api-usage; do
+            echo "::group::$preset, cold"
+            git clone -q "file://$GITHUB_WORKSPACE" "$RUNNER_TEMP/$preset"
+            export npm_config_cache="$RUNNER_TEMP/npm-cache-$preset"
+            until_running "$RUNNER_TEMP/$preset" "${receipt[$preset]}" --preset "$preset"
+            echo '::endgroup::'
+          done
+          echo '::group::marketplace, second run: asks nothing'
+          until_running "$RUNNER_TEMP/marketplace" "${receipt[marketplace]}"
+          if grep -q 'Which preset' "$RUNNER_TEMP/marketplace/run.log"; then exit 1; fi
+          echo '::endgroup::'
+      - name: Ctrl-C during the install, then a rerun
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/interrupted"
+          git clone -q "file://$GITHUB_WORKSPACE" "$dir"
+          cd "$dir"
+          echo '{ "preset": "game" }' > app-credits.config.json
+          export npm_config_cache="$RUNNER_TEMP/npm-cache-interrupted"
+          npm start --silent < /dev/null > stopped.log 2>&1 &
+          pid=$!
+          for _ in $(seq 1 300); do pgrep -f 'npm ci' > /dev/null && break; sleep 0.01; done
+          ps -eo pid,pgid,args | grep -E 'npm|start.mjs' | grep -v grep
+          # What Ctrl-C in a terminal reaches: the installer and the start script.
+          pkill -INT -f 'npm ci'
+          pkill -INT -f 'node start.mjs' || true
+          for _ in $(seq 1 100); do pgrep -f 'npm ci|node start.mjs' > /dev/null || break; sleep 0.1; done
+          if pgrep -fl 'npm ci|node start.mjs'; then echo 'the interrupted install is still running'; exit 1; fi
+          wait "$pid" || true
+          cat stopped.log
+          test ! -f node_modules/.package-lock.json
+          npm start --silent < /dev/null > rerun.log 2>&1 &
+          pid=$!
+          for _ in $(seq 1 600); do grep -q 'App running' rerun.log && break; sleep 0.1; done
+          pkill -INT -f 'node start.mjs' || true
+          wait "$pid" || true
+          cat rerun.log
+          grep -q 'Installing dependencies' rerun.log
+          grep -q 'App running' rerun.log
