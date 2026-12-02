@@ -39,7 +39,7 @@ try {
 }
 const quote: Quote = credits.quote('claude-opus-5-5', { input_tokens: 1000, output_tokens: 500 });
 const usd: string = quote.providerUsd;
-const call: Receipt = await credits.charge('u1', 'claude-opus-5-5', { input_tokens: 1000 }, { key: 'call_1', member: 'alice' });
+const call: Receipt = await credits.charge('u1', 'claude-opus-5-5', { input_tokens: 1000 }, { key: 'call_1' });
 const pricedBy: string | undefined = call.call?.prices.sha256;
 const margin = await credits.margin({ from: 0, to: new Date() });
 const marginUsd: string = margin.marginUsd;
