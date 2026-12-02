@@ -5,20 +5,33 @@
   "description": "Add credits to the system you already run.",
   "license": "MIT",
   "type": "module",
+  "types": "./types/index.d.ts",
   "exports": {
-    ".": "./src/index.js",
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
     "./package.json": "./package.json"
   },
+  "files": [
+    "src",
+    "types"
+  ],
   "scripts": {
     "start": "node start.mjs",
     "test": "node --test test/*.test.js",
+    "typecheck": "tsc -p .",
+    "build:types": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build:types",
     "size": "node scripts/size.mjs"
   },
   "dependencies": {
     "@pwngh/economy-lab": "0.7.0"
   },
   "devDependencies": {
-    "pg": "8.23.0"
+    "@types/node": "22.20.5",
+    "pg": "8.23.0",
+    "typescript": "6.0.3"
   },
   "engines": {
     "node": ">=22.18.0"

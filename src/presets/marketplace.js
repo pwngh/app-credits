@@ -1,9 +1,11 @@
+// @ts-check
 // A creator marketplace: buyers top up credits and buy items; the creator's share waits 7 days.
 
 import { app, balances, DAY_MS, horizons, moved, submitAll } from '../helpers.js';
+/** @import { Preset } from '../helpers.js' */
 import { credits, spend, spendable, topUp } from '@pwngh/economy-lab';
 
-export default {
+export default /** @satisfies {Preset} */ ({
   name: 'marketplace',
   label: 'Marketplace: sell items and split each sale',
   config: {
@@ -46,4 +48,4 @@ export default {
       ],
     };
   },
-};
+});

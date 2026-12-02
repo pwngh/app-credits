@@ -1,3 +1,4 @@
+// @ts-check
 // npm start: install, ask one question, write the config, start the app, print a receipt.
 // Only Node's standard library is used until the install has finished.
 
@@ -7,34 +8,71 @@ import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
+/** @import { Preset } from './src/helpers.js' */
+/** @import { RunningApp } from './src/server.js' */
+
+/**
+ * `app-credits.config.json`.
+ * @typedef {object} AppCreditsConfig
+ * @property {string} preset The preset `npm start` runs.
+ */
+
+/**
+ * The command-line flags.
+ * @typedef {object} Flags
+ * @property {string} [preset] Skips the question.
+ * @property {string} [port] The first port to try.
+ */
+
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 
 const CONFIG = 'app-credits.config.json';
 const production = process.env.NODE_ENV === 'production';
 
+/**
+ * Prints one line to stderr and exits with code 1.
+ * @param {string} line
+ * @returns {never}
+ */
 function fail(line) {
   console.error(line);
   process.exit(1);
 }
 
+/**
+ * Reads `--preset` and `--port`, as `--name value` or `--name=value`. Exits on anything else.
+ * @param {readonly string[]} argv
+ * @returns {Flags}
+ */
 function flags(argv) {
+  /** @type {Flags} */
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
-    const [name, inline] = argv[i].split('=', 2);
+    const [name, inline] = /** @type {[string, string | undefined]} */ (argv[i].split('=', 2));
     if (name !== '--preset' && name !== '--port') fail(`Unknown option ${argv[i]}. Use --preset <name> or --port <n>.`);
-    out[name.slice(2)] = inline ?? argv[++i];
+    out[name === '--preset' ? 'preset' : 'port'] = inline ?? argv[++i];
   }
   return out;
 }
 
-/** npm writes node_modules/.package-lock.json only when an install finishes. */
+/**
+ * Whether the locked dependencies are installed. npm writes node_modules/.package-lock.json only
+ * when an install finishes.
+ * @returns {boolean}
+ */
 function installed() {
   const hidden = 'node_modules/.package-lock.json';
   return existsSync(hidden) && statSync(hidden).mtimeMs >= statSync('package-lock.json').mtimeMs;
 }
 
+/** @returns {AppCreditsConfig | null} The saved config, or null when there is none. */
 const readConfig = () => (existsSync(CONFIG) ? JSON.parse(readFileSync(CONFIG, 'utf8')) : null);
 
+/**
+ * Asks which preset to run, until the answer names one.
+ * @param {Readonly<Record<string, { label: string }>>} presets
+ * @returns {Promise<string>} The chosen preset's name.
+ */
 async function ask(presets) {
   const names = Object.keys(presets);
   console.log('Which preset?\n');
@@ -68,7 +106,9 @@ if (production) {
   if (npm.status !== 0) fail('Install stopped. Run npm start again to finish it.');
 }
 
-const { presets } = await import('./src/index.js');
+const { presets: offered } = await import('./src/index.js');
+/** @type {Readonly<Record<string, Preset>>} */
+const presets = offered;
 const { formatReceipt, receipt, serve } = await import('./src/server.js');
 
 const name = options.preset ?? config?.preset ?? (stdin.isTTY && !production ? await ask(presets) : null);
@@ -82,22 +122,25 @@ if (config?.preset !== name) {
 }
 
 const wanted = Number(options.port ?? process.env.PORT ?? 3000);
+/** @type {RunningApp | undefined} */
 let app;
 for (let port = wanted; !app; port += 1) {
   try {
     app = await serve(preset, { port });
     if (port !== wanted) console.log(`Port ${wanted} is in use, so the app took ${port}.`);
   } catch (error) {
-    if (error.code !== 'EADDRINUSE' || port >= wanted + 20) throw error;
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EADDRINUSE' || port >= wanted + 20) throw error;
   }
 }
+// The loop above ends only once `serve` returned an app.
+const running = /** @type {RunningApp} */ (app);
 
 if (!production) console.log(`\n${formatReceipt(`${preset.label.split(':')[0]} receipt`, await receipt(preset))}\n`);
-console.log(`App running at ${app.url}`);
+console.log(`App running at ${running.url}`);
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, async () => {
-    await app.close();
+    await running.close();
     process.exit(0);
   });
 }

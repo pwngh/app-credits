@@ -1,9 +1,11 @@
+// @ts-check
 // A tipping app: fans buy credits and tip creators; the platform keeps 10% of each tip.
 
 import { app, balances, DAY_MS, horizons, moved, submitAll } from '../helpers.js';
+/** @import { Preset } from '../helpers.js' */
 import { credits, spend, spendable, topUp } from '@pwngh/economy-lab';
 
-export default {
+export default /** @satisfies {Preset} */ ({
   name: 'tipping',
   label: 'Tipping: let fans tip creators',
   config: {
@@ -45,4 +47,4 @@ export default {
       ],
     };
   },
-};
+});

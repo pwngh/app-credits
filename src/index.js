@@ -1,3 +1,4 @@
+// @ts-check
 // The one package a host app installs. It re-exports @pwngh/economy-lab and adds the presets.
 
 import apiUsage from './presets/api-usage.js';

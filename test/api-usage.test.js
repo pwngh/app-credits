@@ -1,3 +1,4 @@
+// @ts-check
 import assert from 'node:assert/strict';
 
 import { presets } from '@pwngh/app-credits';
