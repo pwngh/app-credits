@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="doc/assets/app-credits.png" width="340" alt="app credits">
+<img src="doc/assets/app-credits.png" width="520" alt="app credits">
 
 **Add credits to the system you already run.**
 
