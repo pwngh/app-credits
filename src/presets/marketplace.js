@@ -41,7 +41,7 @@ export default {
         ['Buyer bought', `${bought.toLocaleString('en-US')} credits`],
         ['Neon Fox avatar', `${paid} credits`],
         ['Buyer has left', `${b.buyer} credits`],
-        ['Creator earnings', `${b['creator earned']} pending 7 days`],
+        ['Creator earnings', `${b['creator earned']} credits, pending 7 days`],
         ['Platform fee (10%)', `${b.platform} credits`],
       ],
     };

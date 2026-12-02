@@ -40,7 +40,7 @@ export default {
         ['Fan bought', `${await moved(economy, outcomes[0], spendable('fan'))} credits`],
         ['Tip', `${-(await moved(economy, outcomes[1], spendable('fan')))} credits`],
         ['Fan keeps', `${b.fan} credits`],
-        ['Creator earnings', `${b['creator earned']} pending 7 days`],
+        ['Creator earnings', `${b['creator earned']} credits, pending 7 days`],
         ['Platform fee (10%)', `${b.platform} credits`],
       ],
     };
