@@ -1,26 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 665 678" role="img" aria-label="A terminal where a clean clone runs npm start, installs 18 packages, asks which preset, picks 1, prints a marketplace receipt read from the journal and App running at http://127.0.0.1:3000">
-<rect width="665" height="678" rx="10" fill="#0d1117"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 665 656" role="img" aria-label="A terminal where a clean clone runs npm start, installs 18 packages, asks which preset, picks 1, prints an AI app receipt read from the journal and App running at http://127.0.0.1:3000">
+<rect width="665" height="656" rx="10" fill="#0d1117"/>
 <circle cx="22" cy="20" r="6" fill="#ff5f56"/><circle cx="42" cy="20" r="6" fill="#ffbd2e"/><circle cx="62" cy="20" r="6" fill="#27c93f"/>
 <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" xml:space="preserve" style="white-space:pre">
-<text x="24" y="62" fill="#e6edf3">$ git clone https://github.com/pwngh/app-credits.git &amp;&amp; cd app-credits</text>
-<text x="24" y="84" fill="#e6edf3">$ npm start</text>
-<text x="24" y="128" fill="#9aa3ad">&gt; @pwngh/app-credits@0.1.0 start</text>
-<text x="24" y="150" fill="#9aa3ad">&gt; node start.mjs</text>
-<text x="24" y="194" fill="#9aa3ad">Installing dependencies with npm ci</text>
-<text x="24" y="238" fill="#9aa3ad">added 18 packages in 640ms</text>
-<text x="24" y="260" fill="#9aa3ad">Which preset?</text>
-<text x="24" y="304" fill="#9aa3ad">  1. Marketplace: sell items and split each sale</text>
-<text x="24" y="326" fill="#9aa3ad">  2. Tipping: let fans tip creators</text>
-<text x="24" y="348" fill="#9aa3ad">  3. Game: buy coins for items and upgrades</text>
-<text x="24" y="370" fill="#9aa3ad">  4. API usage: spend prepaid units per job</text>
-<text x="24" y="414" fill="#9aa3ad">Choose 1-4 [1]: 1</text>
-<text x="24" y="436" fill="#7ee787">Saved app-credits.config.json</text>
-<text x="24" y="480" fill="#7ee787">Marketplace receipt</text>
-<text x="24" y="524" fill="#9aa3ad">  Buyer bought        1,000 credits</text>
-<text x="24" y="546" fill="#9aa3ad">  Neon Fox avatar     300 credits</text>
-<text x="24" y="568" fill="#9aa3ad">  Buyer has left      700 credits</text>
-<text x="24" y="590" fill="#9aa3ad">  Creator earnings    270 credits, pending 7 days</text>
-<text x="24" y="612" fill="#9aa3ad">  Platform fee (10%)  30 credits</text>
-<text x="24" y="656" fill="#7ee787">App running at http://127.0.0.1:3000</text>
+<text x="24" y="62" fill="#e6edf3">$ git clone https://github.com/pwngh/app-credits.git &amp;&amp; cd app-credits</text>
+<text x="24" y="84" fill="#e6edf3">$ npm start</text>
+<text x="24" y="128" fill="#9aa3ad">&gt; @pwngh/app-credits@0.1.0 start</text>
+<text x="24" y="150" fill="#9aa3ad">&gt; node start.mjs</text>
+<text x="24" y="194" fill="#9aa3ad">Installing dependencies with npm ci</text>
+<text x="24" y="238" fill="#9aa3ad">added 18 packages in 770ms</text>
+<text x="24" y="260" fill="#9aa3ad">Which preset?</text>
+<text x="24" y="304" fill="#9aa3ad">  1. AI app: prepaid credits for model calls</text>
+<text x="24" y="326" fill="#9aa3ad">  2. Marketplace: sell items and split each sale</text>
+<text x="24" y="348" fill="#9aa3ad">  3. Tipping: let fans tip creators</text>
+<text x="24" y="370" fill="#9aa3ad">  4. Game: buy coins for items and upgrades</text>
+<text x="24" y="414" fill="#9aa3ad">Choose 1-4 [1]: 1</text>
+<text x="24" y="436" fill="#7ee787">Saved app-credits.config.json</text>
+<text x="24" y="480" fill="#7ee787">AI app receipt</text>
+<text x="24" y="524" fill="#9aa3ad">  Prepaid        100 credits</text>
+<text x="24" y="546" fill="#9aa3ad">  Jobs charged   3 jobs, 12 credits</text>
+<text x="24" y="568" fill="#9aa3ad">  89-credit job  insufficient funds</text>
+<text x="24" y="590" fill="#9aa3ad">  Credits left   88 credits</text>
+<text x="24" y="634" fill="#7ee787">App running at http://127.0.0.1:3000</text>
 </g>
 </svg>

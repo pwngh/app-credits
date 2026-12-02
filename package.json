@@ -2,7 +2,7 @@
   "name": "@pwngh/app-credits",
   "version": "0.1.0",
   "private": true,
-  "description": "Add credits to the system you already run.",
+  "description": "Prepaid credits for AI apps that never go negative.",
   "license": "MIT",
   "type": "module",
   "types": "./types/index.d.ts",
