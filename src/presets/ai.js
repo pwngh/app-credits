@@ -1,31 +1,31 @@
 // @ts-check
-// An API or software-as-a-service app, where customers prepay units and each job spends some.
+// An AI app, where customers prepay credits and each model call or job spends some.
 
 import { app, balances, moved, submitAll } from '../helpers.js';
 /** @import { Preset } from '../helpers.js' */
 import { credits, spend, spendable, topUp } from '@pwngh/economy-lab';
 
 /**
- * A job that spends `units` from the customer's prepaid balance.
+ * A job that spends `amount` credits from the customer's prepaid balance.
  * @param {string} id
- * @param {number} units
+ * @param {number} amount
  */
-const job = (id, units) =>
+const job = (id, amount) =>
   spend({
     idempotencyKey: `job:${id}`,
     actor: app,
     orderId: id,
     buyerId: 'customer',
     sku: `job:${id}`,
-    price: credits(units),
+    price: credits(amount),
     recipients: [{ sellerId: 'service', shareBps: 10_000 }],
   });
 
 export default /** @satisfies {Preset} */ ({
-  name: 'api-usage',
-  label: 'API usage: spend prepaid units per job',
+  name: 'ai',
+  label: 'AI app: prepaid credits for model calls',
   config: { platformFeeBps: 10_000 },
-  /** Prepays 100 units, runs three 4-unit jobs with the third replayed, then tries an 89-unit job. */
+  /** Prepays 100 credits, runs three 4-credit jobs with the third replayed, then tries an 89-credit job. */
   async example(economy) {
     const { outcomes, statuses } = await submitAll(economy, [
       topUp({
@@ -48,10 +48,10 @@ export default /** @satisfies {Preset} */ ({
       statuses,
       balances: b,
       rows: [
-        ['Prepaid', `${await moved(economy, outcomes[0], spendable('customer'))} units`],
-        ['Jobs charged', `${charged.length} jobs, ${-charged.reduce((sum, units) => sum + units, 0n)} units`],
-        ['89-unit job', statuses[5].toLowerCase().replaceAll('_', ' ')],
-        ['Units left', `${b.customer} units`],
+        ['Prepaid', `${await moved(economy, outcomes[0], spendable('customer'))} credits`],
+        ['Jobs charged', `${charged.length} jobs, ${-charged.reduce((sum, used) => sum + used, 0n)} credits`],
+        ['89-credit job', statuses[5].toLowerCase().replaceAll('_', ' ')],
+        ['Credits left', `${b.customer} credits`],
       ],
     };
   },

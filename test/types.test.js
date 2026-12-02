@@ -16,29 +16,49 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'app-credits-types-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const CONSUMER = `import { credits, openEconomy, presets, spendable, systemActor, topUp, whole } from '@pwngh/app-credits';
-import type { Preset, ReceiptRow } from '@pwngh/app-credits';
+const CONSUMER = `import { AppCreditsError, appCredits, openEconomy, presets } from '@pwngh/app-credits';
+import type { AppCredits, Balance, ErrorCode, Preset, Receipt, ReceiptRow } from '@pwngh/app-credits';
 
-const { economy } = await openEconomy(presets.marketplace);
-const outcome = await economy.submit(
-  topUp({ idempotencyKey: 'k1', actor: systemActor('shop'), userId: 'u1', amount: credits(5), source: 'instant' }),
-);
-const status: 'committed' | 'duplicate' | 'rejected' = outcome.status;
-const left: bigint = whole(await economy.read.balance(spendable('u1')));
-const rows: ReceiptRow[] = (await presets.game.example(economy)).rows;
-const owned: boolean = (await presets.marketplace.example(economy)).owned;
+declare const databaseUrl: string | undefined;
+const credits: AppCredits = await appCredits({ preset: 'ai' });
+const added: Receipt = await credits.add('u1', 100, { key: 'evt_1', reason: 'purchase' });
+const spent: Receipt = await credits.spend('u1', 4.25, { key: 'job_1', item: 'summary' });
+const refunded: Receipt = await credits.refund('job_1', { key: 'r_1' });
+const again: Receipt = await credits.refund('job_1', 4.25, { key: 'r_1', reason: 'bad answer' });
+const balance: Balance = await credits.balance('u1');
+const available: number = balance.available + balance.held + balance.pending;
+const history: Receipt[] = await credits.history('u1', { limit: 10 });
+const member: string | null = spent.member;
+try {
+  await credits.spend('u1', 1_000, { key: 'job_2', item: 'summary' });
+} catch (error) {
+  if (error instanceof AppCreditsError) {
+    const code: ErrorCode = error.code;
+    console.log(code, error.detail.balance, error.detail.needed);
+  }
+}
+const engine = credits.engine.economy;
+const rows: ReceiptRow[] = (await presets.game.example(engine)).rows;
 const preset: Preset = presets.tipping;
-const custom = await openEconomy({ config: { platformFeeBps: 500 } });
-console.log(status, left, rows, owned, preset.name, custom.worker);
+const custom = await appCredits({ preset: { ...presets.ai, config: { platformFeeBps: 500 } }, database: databaseUrl });
+const opened = await openEconomy(presets.marketplace);
+console.log(added, refunded, again, available, history, member, rows, preset.name, custom, opened.worker);
+await credits.close();
 
+// @ts-expect-error every write needs a key
+await credits.add('u1', 5, {});
+// @ts-expect-error amounts are numbers of credits
+await credits.add('u1', 5n, { key: 'k' });
+// @ts-expect-error a refund with an amount still needs its key
+await credits.refund('job_1', 4.25);
+// @ts-expect-error a spend names its item
+await credits.spend('u1', 5, { key: 'k' });
+// @ts-expect-error the balance is plain numbers
+const minor: bigint = balance.available;
 // @ts-expect-error there is no loyalty preset in this version
 presets.loyalty;
-// @ts-expect-error an amount is an Amount, not a number
-topUp({ idempotencyKey: 'k2', actor: systemActor('shop'), userId: 'u1', amount: 5, source: 'instant' });
-// @ts-expect-error openEconomy needs a preset
-await openEconomy();
-// @ts-expect-error whole takes an Amount
-whole(5n);
+// @ts-expect-error economy-lab is reached through credits.engine, not re-exported
+import { topUp } from '@pwngh/app-credits';
 `;
 
 /**
@@ -75,7 +95,12 @@ test('a strict TypeScript project types the packed tarball and refuses wrong cal
   );
   // tsc prints nothing and exits 0 only when every @ts-expect-error line was an error.
   const tsc = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
-  assert.equal(run(process.execPath, [tsc, '-p', dir], dir), '');
+  try {
+    assert.equal(run(process.execPath, [tsc, '-p', dir], dir), '');
+  } catch (error) {
+    // Show the compiler's errors, not only that it exited nonzero.
+    assert.fail(/** @type {{ stdout?: string }} */ (error).stdout || String(error));
+  }
 });
 
 test('the declarations export exactly the values the package exports', async () => {
@@ -105,5 +130,6 @@ test('the declarations export exactly the values the package exports', async () 
     .map((symbol) => symbol.name)
     .sort();
   assert.deepEqual(declared, runtime);
-  assert.ok(runtime.length > 50, `src/index.js exports ${runtime.length} values`);
+  assert.ok(runtime.includes('appCredits') && runtime.includes('AppCreditsError'), runtime.join(', '));
+  assert.ok(!runtime.includes('topUp'), 'economy-lab is no longer re-exported');
 });

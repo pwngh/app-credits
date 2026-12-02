@@ -5,10 +5,10 @@ import { test } from 'node:test';
 
 import { postgresStore } from '@pwngh/economy-lab/engines/postgres';
 
-import { openEconomy } from '@pwngh/app-credits';
+import { appCredits, openEconomy } from '@pwngh/app-credits';
 
 /** @import { Economy, Store } from '@pwngh/economy-lab' */
-/** @import { Preset } from '@pwngh/app-credits' */
+/** @import { AppCredits, Preset } from '@pwngh/app-credits' */
 
 /**
  * A clock the test moves by hand.
@@ -60,6 +60,27 @@ export function eachStore(title, preset, run) {
         await run(economy, clock);
       } finally {
         await economy.close();
+      }
+    });
+  }
+}
+
+/**
+ * One test per store. `run` gets a fresh `appCredits` for the preset and the clock it runs on.
+ * @param {string} title
+ * @param {Preset} preset
+ * @param {(credits: AppCredits, clock: TestClock) => Promise<void>} run
+ * @returns {void}
+ */
+export function eachCredits(title, preset, run) {
+  for (const [name, open] of stores) {
+    test(`${title} (${name})`, async () => {
+      const clock = testClock();
+      const credits = await appCredits({ preset, database: await open(clock), clock });
+      try {
+        await run(credits, clock);
+      } finally {
+        await credits.close();
       }
     });
   }

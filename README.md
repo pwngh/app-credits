@@ -2,10 +2,10 @@
 
 <img src="doc/assets/app-credits.png" width="520" alt="app credits">
 
-**Add credits to the system you already run.**
+**Prepaid credits for AI apps that never go negative.**
 
-Pick a kind of business and get a running credits server<br>
-that prints a receipt from its own ledger.
+Add credits, charge for each call and read balances<br>
+from a ledger that refuses to overdraw.
 
 [![ci](https://github.com/pwngh/app-credits/actions/workflows/ci.yml/badge.svg)](https://github.com/pwngh/app-credits/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -16,23 +16,25 @@ that prints a receipt from its own ledger.
 </div>
 
 <p align="center">
-  <img src="doc/assets/demo.svg" width="665" alt="A terminal where a clean clone runs npm start, installs 18 packages, asks which preset, picks 1, prints a marketplace receipt read from the journal and App running at http://127.0.0.1:3000">
+  <img src="doc/assets/demo.svg" width="665" alt="A terminal where a clean clone runs npm start, installs 18 packages, asks which preset, picks 1, prints an AI app receipt read from the journal and App running at http://127.0.0.1:3000">
 </p>
 <p align="center"><sub>Real output from a clean clone with an empty npm cache on December 2, 2026. The answer typed was 1. Only npm's progress spinner is removed.</sub></p>
 
 ## What this is
 
-App Credits is a small app on top of [`@pwngh/economy-lab`](https://github.com/pwngh/economy-lab), pinned to exactly 0.7.0. economy-lab is the ledger: double-entry, append-only, with safe retries. App Credits picks its settings for one kind of business, runs its HTTP API and worker, and shows what a sale looks like in the journal. economy-lab's history is in its own repository.
+App Credits is a small library and app on top of [`@pwngh/economy-lab`](https://github.com/pwngh/economy-lab), pinned to exactly 0.7.0. economy-lab is the ledger: double-entry, append-only, with safe retries. App Credits gives an app five verbs on it (`add`, `spend`, `refund`, `balance` and `history`) and runs a preset's HTTP API and worker. A spend the balance can't cover is refused, so no balance goes below zero. economy-lab's history is in its own repository.
+
+Charging a model call by its exact usage (`meter`) needs economy-lab 0.8.0's partial refunds, and comes with it.
 
 ## Does it actually work?
 
 It is new and small on purpose. These are the measurements so far:
 
-- `npm test` runs 13 tests in CI, and 13 pass with 0 skipped. They are each kept preset's test on memory and on PostgreSQL 16, three startup tests and two tests of the packed TypeScript types.
-- CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 1.17 to 1.29 seconds, install included. A second run, which asks nothing, took 0.33 seconds.
+- `npm test` runs 27 tests, and 27 pass with 0 skipped. They are each preset's test and six tests of the verbs, each on memory and on PostgreSQL 16, two more tests of the verbs, three startup tests and two tests of the packed TypeScript types.
+- CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 0.63 to 0.85 seconds, install included. A second run, which asks nothing, took 0.22 seconds.
 - CI also stops `npm start` with Ctrl-C while `npm ci` is running and checks that the next run installs and starts.
-- On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 1.01, 0.99 and 1.03 seconds. Warm starts took 0.25 seconds.
-- `npm run size` counts 976 lines of code in 16 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.5%.
+- On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 0.96, 1.01 and 0.99 seconds. Warm starts took 0.17 to 0.18 seconds.
+- `npm run size` counts 1,513 lines of code in 19 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.8%.
 - A clean install is 18 packages, TypeScript and Node's types included. economy-lab's own lockfile has 490.
 
 ## Quick start
@@ -64,32 +66,51 @@ Each preset is one file of economy-lab settings and one test. Each test runs on 
 
 | Preset | What its test proves |
 | --- | --- |
+| `ai` | 100 prepaid credits, three 4-credit jobs with the third replayed. 88 left. An 89-credit job is refused and the balance stays at 88. This is the default. |
 | `marketplace` | A 1,000-credit purchase delivered twice and a 300-credit order replayed. It ends with one top-up, one charge and one item. Buyer 700, creator 270 pending for 7 days, platform 30. |
 | `tipping` | Buy 200 credits, tip 50, replay the tip. Fan 150, creator 45 pending, platform 5. One tip, one fee. |
 | `game` | Fund 500 coins, buy a 120-coin sword and retry. 380 left, one sword. A 400-coin upgrade is refused. |
-| `api-usage` | 100 prepaid units, three 4-unit jobs with the third replayed. 88 left. An 89-unit job is refused and the balance stays at 88. |
 
 The online store and loyalty presets are dropped for now. economy-lab 0.7.0 has no partial refund and no redemption that pays no seller. [doc/gaps.md](doc/gaps.md) has the details.
 
 ## Use in your app
 
-`@pwngh/app-credits` is not published. Inside this repository, `src/index.js` re-exports everything from `@pwngh/economy-lab` and adds the presets:
+`@pwngh/app-credits` is not published. Inside this repository, import it from `./src/index.js`:
 
 ```js
-import { credits, openEconomy, presets, spendable, systemActor, topUp, whole } from './src/index.js';
+import { appCredits } from './src/index.js';
 
-const { economy } = await openEconomy(presets.marketplace);
-await economy.submit(
-  topUp({
-    idempotencyKey: 'purchase:evt_42',
-    actor: systemActor('shop'),
-    userId: 'buyer',
-    amount: credits(1_000),
-    source: 'instant',
-  }),
-);
-console.log(whole(await economy.read.balance(spendable('buyer')))); // 1000n
+const credits = await appCredits({ database: process.env.DATABASE_URL });
+
+await credits.add('u1', 100, { key: 'stripe:evt_42', reason: 'purchase' });
+await credits.spend('u1', 4.5, { key: 'job_7', item: 'summary' });
+console.log(await credits.balance('u1'));
+// { available: 95.5, held: 0, pending: 0 }
+
+try {
+  await credits.spend('u1', 500, { key: 'job_8', item: 'video' });
+} catch (error) {
+  console.log(error.code, error.detail);
+  // INSUFFICIENT_CREDITS { balance: 95.5, needed: 500 }
+}
 ```
+
+Without `database`, the journal is in memory. The preset defaults to `ai`; pass `preset` to pick another.
+
+| Verb | Does |
+| --- | --- |
+| `add(user, amount, { key, reason })` | Adds credits, such as a paid top-up or a grant. `reason` is recorded with them. |
+| `spend(user, amount, { key, item })` | Charges a fixed price for an item the wallet then owns. |
+| `refund(orderKey, amount?, { key, reason })` | Refunds a spend, named by its key. Only in full until economy-lab 0.8.0. |
+| `balance(user)` | `{ available, held, pending }` in credits. |
+| `history(user, { limit })` | Receipts, newest first. All of them unless `limit` is set. |
+
+- **Keys.** Every write needs a `key`, and keys are per verb. A retry with the same key returns the first receipt with `replayed: true` and writes nothing. A key reused for a different call is refused with `KEY_REUSED`. An order is refunded once; a second refund of it returns the first and writes nothing.
+- **Amounts** are numbers of credits. The precision is economy-lab's minor unit, 0.01 credit. An amount with more decimals is refused with `INVALID_AMOUNT`, never rounded.
+- **Refusals** throw an `AppCreditsError` with a `code`, and nothing is written. `INSUFFICIENT_CREDITS` carries the balance and the amount needed.
+- **Receipts** are read back from the committed journal: `id`, `kind`, `user`, `credits` (the change to the balance), `order`, `item`, `reason`, `member`, `at` and `replayed`. `member` is for team wallets and stays `null` until they land.
+- **Balances.** `pending` is credits added under a reason the preset makes wait, such as a card payment that can still be disputed. Under `ai` nothing waits. `held` is for metered calls in flight, and stays 0 until `meter` lands.
+- **economy-lab** is reached through `credits.engine`, which holds the economy, its worker and its ports.
 
 ## What it will not do
 
