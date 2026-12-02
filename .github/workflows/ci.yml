@@ -34,6 +34,7 @@ jobs:
         with:
           node-version-file: .node-version
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
 
   # Clean clones with empty npm caches, the way a developer first meets it.

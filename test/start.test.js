@@ -1,3 +1,4 @@
+// @ts-check
 // npm start as a developer meets it, in a scratch copy of the checkout that shares node_modules.
 
 import assert from 'node:assert/strict';
@@ -17,7 +18,19 @@ for (const path of ['start.mjs', 'src', 'package.json', 'package-lock.json']) {
 symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-/** Runs npm start until it prints `until` (then stops it) or exits. Never a terminal. */
+/**
+ * What one `npm start` run printed and how it ended.
+ * @typedef {object} Run
+ * @property {number | null} code The exit code; null when a signal stopped it.
+ * @property {string} output stdout and stderr together.
+ */
+
+/**
+ * Runs npm start until it prints `until` (then sends Ctrl-C) or exits. Never a terminal.
+ * @param {readonly string[]} args
+ * @param {{ env?: Record<string, string>, until?: string }} [options]
+ * @returns {Promise<Run>}
+ */
 function start(args, { env = {}, until } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['start.mjs', ...args], {
@@ -28,6 +41,7 @@ function start(args, { env = {}, until } = {}) {
     });
     let output = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+    /** @param {Buffer} chunk */
     const read = (chunk) => {
       output += chunk;
       if (until && output.includes(until)) child.kill('SIGINT');
@@ -57,7 +71,7 @@ test('production with no config refuses to start', async () => {
 test('an occupied port moves to a free one, and a second run asks nothing', async () => {
   const blocker = createServer().listen(0, '127.0.0.1');
   await new Promise((resolve) => blocker.once('listening', resolve));
-  const busy = blocker.address().port;
+  const busy = /** @type {import('node:net').AddressInfo} */ (blocker.address()).port;
   try {
     const first = await start(['--preset', 'marketplace', '--port', String(busy)], { until: 'App running' });
     const moved = first.output.match(new RegExp(`Port ${busy} is in use, so the app took (\\d+)`));

@@ -10,6 +10,8 @@
 - The `marketplace`, `tipping`, `game` and `api-usage` presets each run on `@pwngh/economy-lab` 0.7.0 with one test on memory and PostgreSQL.
 - `src/index.js` re-exports `@pwngh/economy-lab` with the presets and `openEconomy`.
 - `npm run size` prints the code size.
+- Every source, script and test file is type-checked from its JSDoc; `npm run typecheck` runs `tsc` under `strict`.
+- The package ships `types/index.d.ts`, built from the JSDoc when it is packed, through `types` and an `exports` `types` condition.
 
 ### Documentation
 

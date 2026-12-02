@@ -1,8 +1,15 @@
+// @ts-check
 // An API or SaaS app: customers prepay units and each job spends some.
 
 import { app, balances, moved, submitAll } from '../helpers.js';
+/** @import { Preset } from '../helpers.js' */
 import { credits, spend, spendable, topUp } from '@pwngh/economy-lab';
 
+/**
+ * A job that spends `units` from the customer's prepaid balance.
+ * @param {string} id
+ * @param {number} units
+ */
 const job = (id, units) =>
   spend({
     idempotencyKey: `job:${id}`,
@@ -14,7 +21,7 @@ const job = (id, units) =>
     recipients: [{ sellerId: 'service', shareBps: 10_000 }],
   });
 
-export default {
+export default /** @satisfies {Preset} */ ({
   name: 'api-usage',
   label: 'API usage: spend prepaid units per job',
   config: { platformFeeBps: 10_000 },
@@ -48,4 +55,4 @@ export default {
       ],
     };
   },
-};
+});

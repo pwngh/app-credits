@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": [
+      "es2023"
+    ],
+    "types": [
+      "node"
+    ],
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@pwngh/app-credits": [
+        "./src/index.js"
+      ]
+    }
+  },
+  "include": [
+    "start.mjs",
+    "src",
+    "scripts",
+    "test"
+  ]
+}

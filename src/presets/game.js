@@ -1,8 +1,15 @@
+// @ts-check
 // A game: players buy coins and spend them on items. Every coin spent goes to the game.
 
 import { app, balances, moved, submitAll } from '../helpers.js';
+/** @import { Preset } from '../helpers.js' */
 import { credits, spend, spendable, topUp } from '@pwngh/economy-lab';
 
+/**
+ * The player buys an item; the id doubles as the order id.
+ * @param {string} sku
+ * @param {number} price In coins.
+ */
 const buy = (sku, price) =>
   spend({
     idempotencyKey: `order:${sku}`,
@@ -14,7 +21,7 @@ const buy = (sku, price) =>
     recipients: [{ sellerId: 'studio', shareBps: 10_000 }],
   });
 
-export default {
+export default /** @satisfies {Preset} */ ({
   name: 'game',
   label: 'Game: buy coins for items and upgrades',
   // The whole price is the platform's: the studio is the platform here, not a seller.
@@ -47,4 +54,4 @@ export default {
       ],
     };
   },
-};
+});
