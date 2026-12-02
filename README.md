@@ -31,7 +31,7 @@ Charging a model call by its exact usage (`meter`) needs economy-lab 0.8.0's par
 It is new and small on purpose. These are the measurements so far:
 
 - `npm test` runs 27 tests, and 27 pass with 0 skipped. They are each preset's test and six tests of the verbs, each on memory and on PostgreSQL 16, two more tests of the verbs, three startup tests and two tests of the packed TypeScript types.
-- CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 1.17 to 1.29 seconds, install included. A second run, which asks nothing, took 0.33 seconds.
+- CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 0.63 to 0.85 seconds, install included. A second run, which asks nothing, took 0.22 seconds.
 - CI also stops `npm start` with Ctrl-C while `npm ci` is running and checks that the next run installs and starts.
 - On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 0.96, 1.01 and 0.99 seconds. Warm starts took 0.17 to 0.18 seconds.
 - `npm run size` counts 1,513 lines of code in 19 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.8%.
