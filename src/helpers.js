@@ -40,7 +40,6 @@ export const DAY_MS = 86_400_000;
 /**
  * Maturity waits for every funding source. `instant` top-ups clear at once.
  * @param {number} ms How long each other source waits, in milliseconds.
- * @returns {Record<string, number>}
  */
 export const horizons = (ms) => ({
   card: ms,
@@ -73,8 +72,8 @@ const logger = {
 };
 
 /**
- * Opens an economy and its worker for a preset.
- * @param {Preset} preset
+ * Opens an economy and its worker with a preset's settings.
+ * @param {Pick<Preset, 'config'>} preset A preset, or any object with its `config`.
  * @param {OpenOptions} [options]
  * @returns {Promise<Boot>}
  */

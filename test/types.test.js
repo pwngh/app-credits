@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
@@ -28,7 +28,8 @@ const left: bigint = whole(await economy.read.balance(spendable('u1')));
 const rows: ReceiptRow[] = (await presets.game.example(economy)).rows;
 const owned: boolean = (await presets.marketplace.example(economy)).owned;
 const preset: Preset = presets.tipping;
-console.log(status, left, rows, owned, preset.name);
+const custom = await openEconomy({ config: { platformFeeBps: 500 } });
+console.log(status, left, rows, owned, preset.name, custom.worker);
 
 // @ts-expect-error there is no loyalty preset in this version
 presets.loyalty;
@@ -67,7 +68,7 @@ test('a strict TypeScript project types the packed tarball and refuses wrong cal
         moduleResolution: 'nodenext',
         lib: ['es2023', 'dom'],
         types: [],
-        skipLibCheck: true,
+        skipLibCheck: false,
       },
       files: ['consumer.ts'],
     }),
@@ -77,9 +78,10 @@ test('a strict TypeScript project types the packed tarball and refuses wrong cal
   assert.equal(run(process.execPath, [tsc, '-p', dir], dir), '');
 });
 
-test('the declarations export exactly the values src/index.js exports', async () => {
-  const entry = join(dir, 'node_modules', '@pwngh', 'app-credits', 'src', 'index.js');
-  const runtime = Object.keys(await import(pathToFileURL(entry).href)).sort();
+test('the declarations export exactly the values the package exports', async () => {
+  // Imported by name from the temp project, so the exports map's `default` condition is what runs.
+  writeFileSync(join(dir, 'names.mjs'), "console.log(JSON.stringify(Object.keys(await import('@pwngh/app-credits'))));\n");
+  const runtime = /** @type {string[]} */ (JSON.parse(run(process.execPath, ['names.mjs'], dir))).sort();
 
   const program = ts.createProgram([join(dir, 'consumer.ts')], {
     module: ts.ModuleKind.NodeNext,
