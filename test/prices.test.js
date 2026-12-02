@@ -121,6 +121,9 @@ test('a missing price is refused, never priced at zero', () => {
   refused(() => quote({ prices, rates: atCost }, 'model-cent', { input_tokens: 10, speed: 'fast' }), 'MISSING_PRICE');
   refused(() => quote({ prices, rates: atCost }, 'model-a', { input_tokens: 10, inference_geo: 'eu' }), 'MISSING_PRICE');
   refused(() => quote({ prices, rates: atCost }, 'model-a', { input_tokens: 10, server_tool_use: { web_search_requests: 1 } }), 'MISSING_PRICE');
+  refused(() => quote({ prices, rates: atCost }, 'model-b', { input_tokens: 0 }), 'MISSING_PRICE');
+  refused(() => quote({ prices, rates: atCost }, 'model-a', { input_tokens: 10, service_tier: 'batch' }), 'MISSING_PRICE');
+  refused(() => quote({ prices, rates: atCost }, 'model-a', { input_tokens: '1000', output_tokens: 10 }), 'INVALID_USAGE');
   refused(() => quote({ prices, rates: atCost }, 'model-a', { input_tokens: -1 }), 'INVALID_USAGE');
   refused(() => quote({ prices, rates: atCost }, 'model-a', { input_tokens: 1.5 }), 'INVALID_USAGE');
 });
@@ -149,6 +152,8 @@ test('malformed tables are refused', () => {
     'a string price': { ...base, models: { m: { input_tokens: '1' } } },
     'a __proto__ key': JSON.parse('{"version":"v","currency":"USD","per_tokens":1000,"models":{"__proto__":{"input_tokens":1}}}'),
     'zero per_tokens': { ...base, per_tokens: 0 },
+    'per_tokens not a power of ten': { ...base, per_tokens: 3 },
+    'a currency other than USD': { ...base, currency: 'EUR' },
     'an alias to nothing': { ...base, aliases: { x: 'nope' } },
     'a long prompt with no long row': { ...base, long_prompt: { m: 10 } },
     'an exponent multiplier': { ...base, inference_geo: { us: '1e1' } },
@@ -182,7 +187,8 @@ test('appCredits quotes with the shipped Anthropic table and at-cost rates by de
   } finally {
     await credits.close();
   }
-  const own = await appCredits({ rates: { version: 'mine', credit_usd: '0.001', multiplier: '3' } });
+  // Tables already read by priceTable and rateTable are taken as they are.
+  const own = await appCredits({ prices: priceTable(ANTHROPIC_PRICES), rates: rateTable({ version: 'mine', credit_usd: '0.001', multiplier: '3' }) });
   try {
     assert.equal(own.quote('claude-opus-5-5', { input_tokens: 1000, output_tokens: 500 }).credits, 42);
   } finally {
@@ -207,6 +213,9 @@ eachCredits('charge prices a call from its usage and keeps the pricing in the jo
   assert.deepEqual((await credits.history('u1'))[0], charged);
   // An unpriced model is refused before anything is written.
   await assert.rejects(() => credits.charge('u1', 'claude-opus-9', usage, { key: 'call_2' }), /No USD price/);
+  // The key names this call: other usage, or another wallet, is refused rather than replayed.
+  await assert.rejects(() => credits.charge('u1', 'claude-opus-5-5', { input_tokens: 2000 }, { key: 'call_1' }), /different call/);
+  await assert.rejects(() => credits.charge('u2', 'claude-opus-5-5', usage, { key: 'call_1' }), /different call/);
   clock.advance(1000);
   await credits.charge('u1', 'claude-haiku-5-5', { input_tokens: 20_000, output_tokens: 2000 }, { key: 'call_3' });
   await credits.refund('call_3', undefined, { key: 'r_1' });
@@ -221,4 +230,5 @@ eachCredits('charge prices a call from its usage and keeps the pricing in the jo
     marginUsd: '-0.003',
   });
   assert.equal((await credits.margin({ from: clock.now(), to: clock.now() + 1 })).calls, 1);
+  assert.deepEqual(await credits.margin({ from: 0, to: 1 }), { calls: 0, refunded: 0, credits: 0, chargedUsd: '0', providerUsd: '0', marginUsd: '0' });
 });

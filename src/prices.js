@@ -64,8 +64,11 @@ import { divRound } from '@pwngh/money';
 
 /**
  * Token counts from a model response. Anthropic's `usage` fits as it is.
- * @typedef {Readonly<Record<string, unknown>>} Usage
+ * @typedef {object} Usage
  */
+
+/** The token counts every response reports. Present, each must be a count. */
+const KNOWN = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'];
 
 /** Keys that could reach an object's prototype. Tables never have them. */
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
@@ -124,7 +127,7 @@ function entries(value, where) {
 export function decimal(text, where) {
   if (typeof text !== 'string' || !/^\d{1,15}(\.\d{1,15})?$/.test(text)) invalid(`${where} must be a decimal string such as "1.5".`);
   const [whole, fraction = ''] = text.split('.');
-  return { num: BigInt(whole + fraction), den: 10n ** BigInt(fraction.length) };
+  return Object.freeze({ num: BigInt(whole + fraction), den: 10n ** BigInt(fraction.length) });
 }
 
 /**
@@ -157,6 +160,14 @@ export function canonical(value) {
 const sha256 = (value) => createHash('sha256').update(canonical(value)).digest('hex');
 
 /**
+ * Whether `source` is a table this module already read: frozen, with its hash and a parsed field.
+ * @param {unknown} source
+ * @param {string} field
+ * @returns {boolean}
+ */
+const isTable = (source, field) => isObject(source) && Object.isFrozen(source) && typeof source.sha256 === 'string' && field in source;
+
+/**
  * Reads JSON from a path or file URL, or takes an object as it is.
  * @param {string | URL | object} source
  * @returns {unknown}
@@ -169,13 +180,15 @@ const load = (source) => (typeof source === 'string' || source instanceof URL ? 
  * @returns {PriceTable}
  */
 export function priceTable(source) {
+  if (isTable(source, 'perTokens')) return /** @type {PriceTable} */ (source);
   const raw = load(source);
   if (!isObject(raw)) invalid('A price table is a JSON object.');
   const { version, currency, per_tokens: perTokens, models, aliases = {}, long_prompt: longPrompt = {}, inference_geo: geo = {} } = raw;
   if (typeof version !== 'string' || version === '') invalid('version must be a non-empty string.');
-  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) invalid('currency must be a code such as USD.');
+  if (currency !== 'USD') invalid('currency must be USD: prices are US cents.');
   const per = count(perTokens, 'per_tokens');
-  if (per === 0n) invalid('per_tokens must be positive.');
+  // A power of ten keeps every cost an exact decimal of dollars.
+  if (!/^10*$/.test(per.toString())) invalid('per_tokens must be a power of ten, such as 1000000.');
   if (!isObject(models)) invalid('models must be an object.');
   /** @type {Record<string, Readonly<Record<string, bigint>>>} */
   const rows = Object.create(null);
@@ -225,6 +238,7 @@ export function priceTable(source) {
  * @returns {Rates}
  */
 export function rateTable(source) {
+  if (isTable(source, 'creditUsd')) return /** @type {Rates} */ (source);
   const raw = load(source);
   if (!isObject(raw)) invalid('Rates are a JSON object.');
   const { version, credit_usd: creditUsd, multiplier, models = {}, rounding = 'ceil' } = raw;
@@ -290,7 +304,7 @@ export function categories(usage) {
   /** @type {Map<string, bigint>} */
   const out = new Map();
   for (const [name, value] of Object.entries(usage)) {
-    if (typeof value === 'number') out.set(name, tokens(value, name));
+    if (typeof value === 'number' || KNOWN.includes(name)) out.set(name, tokens(value, name));
   }
   const written = out.get('cache_creation_input_tokens') ?? 0n;
   const split = usage.cache_creation;
@@ -329,7 +343,7 @@ export function plus(a, b) {
 }
 
 /**
- * A ratio as an exact decimal string, rounded half-even at 12 places if it does not end.
+ * A non-negative ratio as an exact decimal string, rounded half-even at 12 places if it does not end.
  * @param {Ratio} value
  * @returns {string}
  */
@@ -342,6 +356,7 @@ export function toDecimal(value) {
   }
   const scale = 10n ** (den === 1n ? places : 12n);
   const scaled = divRound(value.num * scale, value.den, 'halfEven');
+  if (scale === 1n) return scaled.toString();
   const text = scaled.toString().padStart(Number(scale.toString().length), '0');
   const cut = text.length - (scale.toString().length - 1);
   const out = `${text.slice(0, cut)}.${text.slice(cut)}`.replace(/\.?0+$/, '');
@@ -353,7 +368,7 @@ export function toDecimal(value) {
  * ` long` for a prompt over the table's threshold.
  * @param {PriceTable} table
  * @param {string} model
- * @param {Usage} usage
+ * @param {Record<string, unknown>} usage
  * @param {Map<string, bigint>} counts
  * @returns {string}
  */
@@ -367,6 +382,9 @@ function priceKey(table, model, usage, counts) {
   const long = Object.hasOwn(table.longPrompt, base) && prompt > BigInt(table.longPrompt[base]);
   const speed = usage.speed ?? 'standard';
   if (speed !== 'standard' && speed !== 'fast') throw new PriceError('MISSING_PRICE', `No price for speed ${String(speed)}.`);
+  // Batch and Priority Tier calls are billed differently, and the table has no prices for them.
+  const tier = usage.service_tier ?? 'standard';
+  if (tier !== 'standard') throw new PriceError('MISSING_PRICE', `No price for service_tier ${String(tier)}.`);
   return `${base}${speed === 'fast' ? ' fast' : ''}${long ? ' long' : ''}`;
 }
 
@@ -381,12 +399,14 @@ function priceKey(table, model, usage, counts) {
  */
 export function quote({ prices, rates }, model, usage) {
   const counts = categories(usage);
-  const key = priceKey(prices, model, usage, counts);
-  const provider = Object.hasOwn(prices.models, key) ? prices.models[key] : null;
+  const fields = /** @type {Record<string, unknown>} */ (usage);
+  const key = priceKey(prices, model, fields, counts);
+  if (!Object.hasOwn(prices.models, key)) throw new PriceError('MISSING_PRICE', `No ${prices.currency} price for ${key}.`);
+  const provider = prices.models[key];
   const base = key.split(' ')[0];
   const rate = Object.hasOwn(rates.models, base) ? rates.models[base] : null;
   const multiplier = rate?.multiplier ?? rates.multiplier;
-  const geo = usage.inference_geo ?? 'global';
+  const geo = fields.inference_geo ?? 'global';
   /** @type {Ratio} */
   let geoFactor = { num: 1n, den: 1n };
   if (geo !== 'global' && geo !== 'not_available') {
@@ -400,7 +420,7 @@ export function quote({ prices, rates }, model, usage) {
   let charge = { num: 0n, den: 1n };
   for (const [category, n] of counts) {
     if (n === 0n) continue;
-    const price = provider && Object.hasOwn(provider, category) ? provider[category] : null;
+    const price = Object.hasOwn(provider, category) ? provider[category] : null;
     if (price === null) throw new PriceError('MISSING_PRICE', `No ${prices.currency} price for ${category} on ${key}.`);
     const spent = { num: n * price * geoFactor.num, den: prices.perTokens * geoFactor.den };
     cost = plus(cost, spent);

@@ -9,20 +9,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { PRICING_PAGE, pricesFromPage } from '../src/anthropic-page.js';
 import { ANTHROPIC_PRICES, canonical } from '../src/prices.js';
 
-/** The most a page may be. */
-const MAX_BYTES = 5_000_000;
-
 /**
- * Reads the live page: HTTPS to the one host, no redirects, 15 seconds, at most 5 MB, Markdown only.
+ * Reads the live page: HTTPS to the one host, no redirects, 15 seconds, Markdown only.
  * @returns {Promise<string>}
  */
 async function readPage() {
-  const response = await fetch(PRICING_PAGE, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { 'accept-encoding': 'identity' } });
+  const response = await fetch(PRICING_PAGE, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error(`${PRICING_PAGE} answered ${response.status}.`);
   if (!/^text\/markdown\b/.test(response.headers.get('content-type') ?? '')) throw new Error('The pricing page is not Markdown.');
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_BYTES) throw new Error('The pricing page is larger than 5 MB.');
-  return bytes.toString('utf8');
+  return response.text();
 }
 
 /**

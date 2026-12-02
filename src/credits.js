@@ -422,10 +422,14 @@ export async function appCredits({ preset = 'ai', database, clock, prices, rates
       const key = requireText(given.key, 'key');
       requireText(model, 'model');
       const q = quote(tables, model, usage);
-      if (q.minor === 0n) throw new AppCreditsError('INVALID_AMOUNT', 'The call costs less than 0.01 credit at these rates and rounding.');
+      // Only a rounding mode other than the default ceil can price a call at zero credits.
+      if (q.minor === 0n) throw new AppCreditsError('INVALID_AMOUNT', 'The call rounds to 0 credits at these rates; nothing is charged or recorded.');
       /** @type {CallPricing} */
       const call = { model, providerUsd: q.providerUsd, creditUsd: tables.rates.creditUsdText, prices: q.prices, rates: q.rates };
-      return charged(user, toAmount('CREDIT', q.minor), key, `${CALL}${JSON.stringify(call)}`, (r) => r.kind === 'spend' && r.order === key && r.item === model && r.call !== null);
+      // A replay must be this same call: the same wallet, credits and provider cost.
+      const same = (/** @type {Receipt} */ r) =>
+        r.kind === 'spend' && r.order === key && r.item === model && r.credits === -q.credits && r.call?.providerUsd === q.providerUsd;
+      return charged(user, toAmount('CREDIT', q.minor), key, `${CALL}${JSON.stringify(call)}`, same);
     },
 
     refund,
