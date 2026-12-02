@@ -15,7 +15,6 @@ Node 22.18 or newer. To run the preset tests on PostgreSQL too, set `DATABASE_UR
 
 ## Rules
 
-- Code stays under 2,000 lines, tests included. `npm run size` checks it, and CI fails above the limit. If a change needs more, cut the feature.
 - A preset is economy-lab configuration plus one test. If economy-lab's public API can't pass the test, don't build the missing piece here. Add a line to `doc/gaps.md` instead.
 - Tests use only public imports from `@pwngh/economy-lab` and `src/index.js`.
 - Use synthetic data only.
