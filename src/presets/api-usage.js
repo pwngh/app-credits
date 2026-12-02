@@ -1,0 +1,49 @@
+// An API or SaaS app: customers prepay units and each job spends some.
+
+import { app, balances, moved, submitAll } from '../helpers.js';
+import { credits, spend, spendable, topUp } from '@pwngh/economy-lab';
+
+const job = (id, units) =>
+  spend({
+    idempotencyKey: `job:${id}`,
+    actor: app,
+    orderId: id,
+    buyerId: 'customer',
+    sku: `job:${id}`,
+    price: credits(units),
+    recipients: [{ sellerId: 'service', shareBps: 10_000 }],
+  });
+
+export default {
+  name: 'api-usage',
+  label: 'API usage: spend prepaid units per job',
+  config: { platformFeeBps: 10_000 },
+  /** 100 prepaid units, three 4-unit jobs with the third replayed, then an 89-unit job. */
+  async example(economy) {
+    const { outcomes, statuses } = await submitAll(economy, [
+      topUp({
+        idempotencyKey: 'purchase:evt_1',
+        actor: app,
+        userId: 'customer',
+        amount: credits(100),
+        source: 'instant',
+      }),
+      job('job_1', 4),
+      job('job_2', 4),
+      job('job_3', 4),
+      job('job_3', 4),
+      job('job_4', 89),
+    ]);
+    const b = await balances(economy, ['customer']);
+    return {
+      statuses,
+      balances: b,
+      rows: [
+        ['Prepaid', `${await moved(economy, outcomes[0], spendable('customer'))} units`],
+        ['Jobs charged', `${statuses.slice(1, 5).filter((s) => s === 'committed').length} x 4 units`],
+        ['89-unit job', statuses[5].toLowerCase().replaceAll('_', ' ')],
+        ['Units left', `${b.customer} units`],
+      ],
+    };
+  },
+};

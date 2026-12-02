@@ -1,0 +1,98 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app_credits
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d app_credits"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://app:app@localhost:5432/app_credits
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - run: npm test
+      - run: npm run size
+
+  # A clean clone with an empty npm cache, the way a developer first meets it.
+  clean-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      npm_config_cache: ${{ runner.temp }}/empty-npm-cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: npm start for each preset
+        shell: bash
+        run: |
+          # Runs npm start until "App running", then sends Ctrl-C. Prints the seconds it took.
+          until_running() {
+            local log=$1; shift
+            local began=$(date +%s.%N)
+            setsid npm start --silent -- "$@" < /dev/null > "$log" 2>&1 &
+            local pid=$!
+            for _ in $(seq 1 300); do
+              grep -q 'App running' "$log" && break
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.2
+            done
+            echo "seconds to App running: $(awk "BEGIN { print $(date +%s.%N) - $began }")" >> "$log"
+            kill -INT -- "-$pid" 2>/dev/null || true
+            wait "$pid" || true
+            cat "$log"
+            grep -q 'App running' "$log"
+          }
+          test ! -d node_modules
+          echo '::group::cold start (installs with an empty npm cache)'
+          until_running cold.log --preset marketplace
+          echo '::endgroup::'
+          for preset in tipping game api-usage; do
+            until_running "$preset.log" --preset "$preset"
+          done
+          echo '::group::second run with a config: asks nothing'
+          until_running warm.log
+          ! grep -q 'Which preset' warm.log
+          echo '::endgroup::'
+      - name: Ctrl-C during the install, then a rerun
+        shell: bash
+        run: |
+          export npm_config_cache="$RUNNER_TEMP/second-empty-npm-cache"
+          rm -rf node_modules
+          setsid npm start --silent < /dev/null > stopped.log 2>&1 &
+          pid=$!
+          until grep -q 'Installing dependencies' stopped.log; do sleep 0.05; done
+          kill -INT -- "-$pid"; wait "$pid" || true
+          cat stopped.log
+          test ! -f node_modules/.package-lock.json
+          setsid npm start --silent < /dev/null > rerun.log 2>&1 &
+          pid=$!
+          for _ in $(seq 1 300); do grep -q 'App running' rerun.log && break; sleep 0.2; done
+          kill -INT -- "-$pid"; wait "$pid" || true
+          cat rerun.log
+          grep -q 'App running' rerun.log

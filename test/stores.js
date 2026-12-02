@@ -1,0 +1,44 @@
+// Runs a preset test on the memory store and, when DATABASE_URL is set, on PostgreSQL.
+
+import { test } from 'node:test';
+
+import { postgresStore } from '@pwngh/economy-lab/engines/postgres';
+
+import { openEconomy } from '../src/index.js';
+
+/** A clock the test moves by hand. */
+export const testClock = (start = Date.UTC(2026, 0, 1)) => {
+  let now = start;
+  return { now: () => now, advance: (ms) => (now += ms) };
+};
+
+const stores = [['memory', async () => undefined]];
+if (process.env.DATABASE_URL) {
+  stores.push([
+    'postgres',
+    (clock) =>
+      postgresStore({
+        url: process.env.DATABASE_URL,
+        schemaName: `app_credits_${process.pid}_${Math.random().toString(36).slice(2, 8)}`,
+        clock,
+      }),
+  ]);
+} else if (process.env.CI) {
+  throw new Error('CI must set DATABASE_URL so the preset tests also run on PostgreSQL.');
+}
+
+/** One test per store: `run` gets a fresh economy for the preset and the clock it runs on. */
+export function eachStore(title, preset, run) {
+  for (const [name, open] of stores) {
+    test(`${title} (${name})`, async () => {
+      const clock = testClock();
+      const store = await open(clock);
+      const { economy } = await openEconomy(preset, { store, clock });
+      try {
+        await run(economy, clock);
+      } finally {
+        await economy.close();
+      }
+    });
+  }
+}

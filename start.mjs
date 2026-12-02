@@ -1,0 +1,99 @@
+// npm start: install, ask one question, write the config, start the app, print a receipt.
+// Only Node's standard library is used until the install has finished.
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { stdin, stdout } from 'node:process';
+import { createInterface } from 'node:readline/promises';
+
+process.chdir(new URL('.', import.meta.url).pathname);
+
+const CONFIG = 'app-credits.config.json';
+const production = process.env.NODE_ENV === 'production';
+
+function fail(line) {
+  console.error(line);
+  process.exit(1);
+}
+
+function flags(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const [name, inline] = argv[i].split('=', 2);
+    if (name !== '--preset' && name !== '--port') fail(`Unknown option ${argv[i]}. Use --preset <name> or --port <n>.`);
+    out[name.slice(2)] = inline ?? argv[++i];
+  }
+  return out;
+}
+
+/** npm writes node_modules/.package-lock.json only when an install finishes. */
+function installed() {
+  const hidden = 'node_modules/.package-lock.json';
+  return existsSync(hidden) && statSync(hidden).mtimeMs >= statSync('package-lock.json').mtimeMs;
+}
+
+const readConfig = () => (existsSync(CONFIG) ? JSON.parse(readFileSync(CONFIG, 'utf8')) : null);
+
+async function ask(presets) {
+  const names = Object.keys(presets);
+  console.log('Which preset?\n');
+  names.forEach((name, i) => console.log(`  ${i + 1}. ${presets[name].label}`));
+  const rl = createInterface({ input: stdin, output: stdout });
+  try {
+    for (;;) {
+      const answer = (await rl.question(`\nChoose 1-${names.length} [1]: `)).trim() || '1';
+      const name = names[Number(answer) - 1] ?? (presets[answer] ? answer : undefined);
+      if (name) return name;
+    }
+  } finally {
+    rl.close();
+  }
+}
+
+const options = flags(process.argv.slice(2));
+let config = readConfig();
+
+if (production) {
+  if (config === null) fail(`Refusing to start: NODE_ENV=production and no ${CONFIG}.`);
+  if (!installed()) fail('Refusing to start: dependencies are not installed. Production installs nothing.');
+} else if (!installed()) {
+  console.log('Installing dependencies (npm ci)');
+  const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], {
+    stdio: 'inherit',
+  });
+  if (npm.status !== 0) fail('Install stopped. Run npm start again to finish it.');
+}
+
+const { presets } = await import('./src/index.js');
+const { formatReceipt, receipt, serve } = await import('./src/server.js');
+
+const name = options.preset ?? config?.preset ?? (stdin.isTTY && !production ? await ask(presets) : null);
+if (name === null) fail(`No ${CONFIG}. Run npm start in a terminal, or pass --preset <name>.`);
+const preset = presets[name];
+if (!preset) fail(`Unknown preset ${name}. Choose one of: ${Object.keys(presets).join(', ')}.`);
+if (config?.preset !== name) {
+  config = { preset: name };
+  writeFileSync(CONFIG, `${JSON.stringify(config, null, 2)}\n`);
+  console.log(`Saved ${CONFIG}`);
+}
+
+const wanted = Number(options.port ?? process.env.PORT ?? 3000);
+let app;
+for (let port = wanted; !app; port += 1) {
+  try {
+    app = await serve(preset, { port, host: production ? '0.0.0.0' : '127.0.0.1' });
+    if (port !== wanted) console.log(`Port ${wanted} is in use, so the app took ${port}.`);
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE' || port >= wanted + 20) throw error;
+  }
+}
+
+if (!production) console.log(`\n${formatReceipt(`${preset.label.split(':')[0]} receipt`, await receipt(preset))}\n`);
+console.log(`App running at ${app.url}`);
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, async () => {
+    await app.close();
+    process.exit(0);
+  });
+}

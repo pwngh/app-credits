@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+
+import { DAY_MS, app, credits, presets, requestPayout } from '../src/index.js';
+import { eachStore } from './stores.js';
+
+const payout = (key) =>
+  requestPayout({ idempotencyKey: key, actor: app, userId: 'creator', amount: credits(270) });
+
+eachStore('marketplace: one top-up, one charge, one item', presets.marketplace, async (economy, clock) => {
+  const result = await presets.marketplace.example(economy);
+  assert.deepEqual(result.statuses, ['committed', 'duplicate', 'committed', 'duplicate']);
+  assert.equal(result.owned, true);
+  assert.deepEqual(result.balances, {
+    platform: 30n,
+    buyer: 700n,
+    'buyer earned': 0n,
+    creator: 0n,
+    'creator earned': 270n,
+  });
+  // Pending: the creator cannot cash out before day 7, and can at day 7.
+  clock.advance(7 * DAY_MS - 1);
+  assert.equal((await economy.submit(payout('payout:early'))).detail?.reason, 'FUNDS_IMMATURE');
+  clock.advance(1);
+  assert.equal((await economy.submit(payout('payout:day7'))).status, 'committed');
+});
