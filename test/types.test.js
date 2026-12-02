@@ -16,8 +16,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'app-credits-types-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const CONSUMER = `import { AppCreditsError, appCredits, openEconomy, presets } from '@pwngh/app-credits';
-import type { AppCredits, Balance, ErrorCode, Preset, Receipt, ReceiptRow } from '@pwngh/app-credits';
+const CONSUMER = `import { AppCreditsError, PriceError, appCredits, openEconomy, presets, priceTable, rateTable } from '@pwngh/app-credits';
+import type { AppCredits, Balance, ErrorCode, PriceTable, Preset, Quote, Rates, Receipt, ReceiptRow } from '@pwngh/app-credits';
 
 declare const databaseUrl: string | undefined;
 const credits: AppCredits = await appCredits({ preset: 'ai' });
@@ -37,6 +37,16 @@ try {
     console.log(code, error.detail.balance, error.detail.needed);
   }
 }
+const quote: Quote = credits.quote('claude-opus-5-5', { input_tokens: 1000, output_tokens: 500 });
+const usd: string = quote.providerUsd;
+const call: Receipt = await credits.charge('u1', 'claude-opus-5-5', { input_tokens: 1000 }, { key: 'call_1' });
+const pricedBy: string | undefined = call.call?.prices.sha256;
+const margin = await credits.margin({ from: 0, to: new Date() });
+const marginUsd: string = margin.marginUsd;
+const table: PriceTable = priceTable({ version: 'v', currency: 'USD', per_tokens: 1000000, models: {} });
+const rates: Rates = rateTable({ version: 'r', credit_usd: '0.01', multiplier: '1.5' });
+const priced = await appCredits({ prices: table, rates: { version: 'r', credit_usd: '0.01' } });
+console.log(usd, pricedBy, marginUsd, rates.rounding, priced, PriceError);
 const engine = credits.engine.economy;
 const rows: ReceiptRow[] = (await presets.game.example(engine)).rows;
 const preset: Preset = presets.tipping;
@@ -55,6 +65,10 @@ await credits.refund('job_1', 4.25);
 await credits.spend('u1', 5, { key: 'k' });
 // @ts-expect-error the balance is plain numbers
 const minor: bigint = balance.available;
+// @ts-expect-error a charge names the model before the usage
+await credits.charge('u1', { input_tokens: 1 }, 'claude-opus-5-5', { key: 'k' });
+// @ts-expect-error the provider cost is an exact decimal string, not a float
+const float: number = quote.providerUsd;
 // @ts-expect-error there is no loyalty preset in this version
 presets.loyalty;
 // @ts-expect-error economy-lab is reached through credits.engine, not re-exported

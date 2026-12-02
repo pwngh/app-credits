@@ -5,12 +5,58 @@ import { promo, refund as refund_, spend, spendable, toAmount, topUp } from '@pw
 
 import { app, openEconomy } from './helpers.js';
 import { presets } from './presets/index.js';
+import { ANTHROPIC_PRICES, AT_COST, decimal, plus, priceTable, quote, rateTable, toDecimal } from './prices.js';
 
 /** @import { Amount, Boot, Clock, Outcome, Store } from '@pwngh/economy-lab' */
 /** @import { Preset } from './helpers.js' */
+/** @import { Quote, Ratio, Usage } from './prices.js' */
+
+/**
+ * How a charged model call was priced, kept with the spend in the journal.
+ * @typedef {object} CallPricing
+ * @property {string} model
+ * @property {string} providerUsd What the provider charged the app, as an exact decimal in USD.
+ * @property {string} creditUsd What one credit was worth in USD.
+ * @property {{ version: string, sha256: string }} prices The provider price table.
+ * @property {{ version: string, sha256: string }} rates The app's rates.
+ */
+
+/**
+ * What users were charged for model calls against what the provider cost, in USD.
+ * @typedef {object} Margin
+ * @property {number} calls Calls charged in the range.
+ * @property {number} refunded Of those, calls refunded since.
+ * @property {number} credits Credits charged for them, after refunds.
+ * @property {string} chargedUsd Those credits in USD, at each call's credit value.
+ * @property {string} providerUsd What the provider charged for every call in the range, refunded or not.
+ * @property {string} marginUsd `chargedUsd` minus `providerUsd`.
+ */
 
 /** Minor units in one credit. Amounts are credits with at most two decimals. */
 const MINOR = 100n;
+
+/**
+ * What starts the sku of a charged model call. economy-lab 0.7.0 keeps no free-form data on a
+ * spend, so a call's pricing rides in its sku, which the sale record stores in the same transaction
+ * as the posting. A call is not an item anyone owns, so the sku carries no other meaning.
+ */
+const CALL = 'app-credits:call:';
+
+/**
+ * A charged call's pricing, read back from its sku; null for any other sku.
+ * @param {string} sku
+ * @returns {CallPricing | null}
+ */
+function pricing(sku) {
+  if (!sku.startsWith(CALL)) return null;
+  try {
+    const call = JSON.parse(sku.slice(CALL.length));
+    const fields = ['model', 'providerUsd', 'creditUsd'];
+    return fields.every((f) => typeof call?.[f] === 'string') && typeof call.prices?.sha256 === 'string' && typeof call.rates?.sha256 === 'string' ? call : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The seller every spend pays. Under the `ai` preset the whole price is the app's fee. */
 const HOUSE = 'app-credits';
@@ -22,6 +68,10 @@ const HOUSE = 'app-credits';
  * @property {string | Store} [database] A PostgreSQL URL loaded with economy-lab's schema, or an
  *   economy-lab store. Default: an in-memory journal, lost when the process stops.
  * @property {Clock} [clock] Clock to use. Default: wall time.
+ * @property {string | URL | object} [prices] The provider's prices: a path to a price table file, or the
+ *   table. Default: the Anthropic table App Credits ships.
+ * @property {string | URL | object} [rates] What the app charges, in credits: a path or the object.
+ *   Default: one credit is one US cent, at the provider's cost.
  */
 
 /**
@@ -41,7 +91,8 @@ const HOUSE = 'app-credits';
  * @property {string} user The user whose balance moved.
  * @property {number} credits How much the user's balance moved: positive in, negative out.
  * @property {string | null} order For a spend or refund, the spend's key.
- * @property {string | null} item What a spend bought.
+ * @property {string | null} item What a spend bought. For a charged model call, the model ID.
+ * @property {CallPricing | null} call For a charged model call, how it was priced.
  * @property {string | null} reason Why credits were added or refunded.
  * @property {string | null} member Who in a team wallet made the spend. Always null until team
  *   wallets land: economy-lab 0.7.0 has no field to keep it with the spend.
@@ -115,7 +166,8 @@ function requireText(value, name) {
  * Opens App Credits: an economy-lab journal with a preset's settings and the verbs an app calls.
  * @param {AppCreditsOptions} [options]
  */
-export async function appCredits({ preset = 'ai', database, clock } = {}) {
+export async function appCredits({ preset = 'ai', database, clock, prices, rates } = {}) {
+  const tables = { prices: priceTable(prices ?? ANTHROPIC_PRICES), rates: rateTable(rates ?? AT_COST) };
   const chosen = typeof preset === 'string' ? presets[/** @type {keyof typeof presets} */ (preset)] : preset;
   if (!chosen) throw new TypeError(`Unknown preset ${String(preset)}. Choose one of: ${Object.keys(presets).join(', ')}.`);
   /** @type {Boot} */
@@ -144,13 +196,15 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
     const order = typeof meta.orderId === 'string' ? meta.orderId : null;
     const sale = kind === 'spend' && order !== null ? await ports.store.sales.get(order) : null;
     const reason = kind === 'add' ? meta.source : meta.reason;
+    const call = sale ? pricing(sale.sku) : null;
     return {
       id,
       kind,
       user,
       credits: fromMinor(minor),
       order,
-      item: sale?.sku ?? null,
+      item: call?.model ?? sale?.sku ?? null,
+      call,
       reason: typeof reason === 'string' ? reason : null,
       member: null,
       at: new Date(postedAt).toISOString(),
@@ -291,6 +345,23 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
     );
   }
 
+  /**
+   * Submits a spend and returns its receipt.
+   * @param {string} user
+   * @param {Amount} price
+   * @param {string} key
+   * @param {string} sku
+   * @param {(receipt: Receipt) => boolean} same
+   * @returns {Promise<Receipt>}
+   */
+  const charged = (user, price, key, sku, same) =>
+    write(
+      spend({ idempotencyKey: `spend:${key}`, actor: app, orderId: key, buyerId: user, sku, price, recipients: [{ sellerId: HOUSE, shareBps: 10_000 }] }),
+      user,
+      same,
+      price,
+    );
+
   return {
     /** The economy-lab economy, its worker and ports, for anything the verbs don't cover. */
     engine,
@@ -330,26 +401,99 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
       requireText(user, 'user');
       const key = requireText(given.key, 'key');
       const item = requireText(given.item, 'item');
+      if (item.startsWith(CALL)) throw new AppCreditsError('INVALID_INPUT', `An item may not start with ${CALL}.`);
       const price = toCredits(amount);
-      return write(
-        spend({
-          idempotencyKey: `spend:${key}`,
-          actor: app,
-          orderId: key,
-          buyerId: user,
-          sku: item,
-          price,
-          recipients: [{ sellerId: HOUSE, shareBps: 10_000 }],
-        }),
-        user,
-        (r) => r.kind === 'spend' && r.order === key && r.credits === -amount && r.item === item,
-        price,
-      );
+      return charged(user, price, key, item, (r) => r.kind === 'spend' && r.order === key && r.credits === -amount && r.item === item && r.call === null);
+    },
+
+    /**
+     * Charges a user for one model call from its usage, at the app's rates. The receipt keeps the
+     * provider's cost and the versions and SHA-256 of both tables. Refused with `MISSING_PRICE`
+     * before anything is written when the model or a used category has no price.
+     * @param {string} user The wallet that pays.
+     * @param {string} model The model ID the call used.
+     * @param {Usage} usage The response's `usage`.
+     * @param {{ key: string }} options `key` names this charge; a refund names it too.
+     * @returns {Promise<Receipt>}
+     */
+    async charge(user, model, usage, options) {
+      const given = /** @type {Partial<typeof options>} */ (options ?? {});
+      requireText(user, 'user');
+      const key = requireText(given.key, 'key');
+      requireText(model, 'model');
+      const q = quote(tables, model, usage);
+      // Only a rounding mode other than the default ceil can price a call at zero credits.
+      if (q.minor === 0n) throw new AppCreditsError('INVALID_AMOUNT', 'The call rounds to 0 credits at these rates; nothing is charged or recorded.');
+      /** @type {CallPricing} */
+      const call = { model, providerUsd: q.providerUsd, creditUsd: tables.rates.creditUsdText, prices: q.prices, rates: q.rates };
+      // A replay must be this same call: the same wallet, credits and provider cost.
+      const same = (/** @type {Receipt} */ r) =>
+        r.kind === 'spend' && r.order === key && r.item === model && r.credits === -q.credits && r.call?.providerUsd === q.providerUsd;
+      return charged(user, toAmount('CREDIT', q.minor), key, `${CALL}${JSON.stringify(call)}`, same);
     },
 
     refund,
 
     balance,
+
+    /** The provider price table and the app's rates in use. */
+    prices: tables.prices,
+    rates: tables.rates,
+
+    /**
+     * Prices one model call from its usage: the credits to charge and the provider's cost. Throws a
+     * `PriceError` with `MISSING_PRICE` when the model, a used category or a modifier has no price.
+     * @param {string} model The model ID.
+     * @param {Usage} usage The response's `usage`, or a worst case in the same shape.
+     * @returns {Quote}
+     */
+    quote: (model, usage) => quote(tables, model, usage),
+
+    /**
+     * Totals model calls charged in a time range: what users paid against what the provider cost.
+     * Calls refunded since count at zero credits but keep their provider cost.
+     * @param {{ from: number | Date, to: number | Date }} range From, included, to, not included.
+     * @returns {Promise<Margin>}
+     */
+    async margin({ from, to }) {
+      const [start, end] = [Number(from), Number(to)];
+      const zero = { num: 0n, den: 1n };
+      let [calls, refunded, minor] = [0, 0, 0n];
+      let [paid, cost] = [/** @type {Ratio} */ (zero), /** @type {Ratio} */ (zero)];
+      /** @type {Set<string>} */
+      const reversed = new Set();
+      // Postings come newest first, so a refund is seen before the call it refunds.
+      for await (const posting of economy.read.postings()) {
+        const order = posting.meta.orderId;
+        if (typeof order !== 'string') continue;
+        if (posting.meta.kind === 'refund') reversed.add(order);
+        if (posting.meta.kind !== 'spend') continue;
+        const sale = await ports.store.sales.get(order);
+        if (sale === null || sale.postedAt >= end) continue;
+        if (sale.postedAt < start) break;
+        const call = pricing(sale.sku);
+        if (call === null) continue;
+        calls += 1;
+        cost = plus(cost, decimal(call.providerUsd, 'providerUsd'));
+        if (reversed.has(order)) {
+          refunded += 1;
+          continue;
+        }
+        minor += sale.price.minor;
+        const usd = decimal(call.creditUsd, 'creditUsd');
+        paid = plus(paid, { num: sale.price.minor * usd.num, den: 100n * usd.den });
+      }
+      const margin = plus(paid, { num: -cost.num, den: cost.den });
+      const sign = margin.num < 0n ? '-' : '';
+      return {
+        calls,
+        refunded,
+        credits: fromMinor(minor),
+        chargedUsd: toDecimal(paid),
+        providerUsd: toDecimal(cost),
+        marginUsd: sign + toDecimal({ num: margin.num < 0n ? -margin.num : margin.num, den: margin.den }),
+      };
+    },
 
     /**
      * A user's receipts, newest first, read from the committed journal.

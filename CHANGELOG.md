@@ -15,6 +15,11 @@
 - `refund` with an `amount` below the price is refused with `PARTIAL_REFUND_UNAVAILABLE` until economy-lab 0.8.0.
 - Receipts are read from the committed journal; `member` is `null` until team wallets.
 - `src/index.js` exports `appCredits`, `AppCreditsError`, the presets and the preset helpers; it no longer re-exports `@pwngh/economy-lab`.
+- `prices/anthropic.json` holds Anthropic's prices from its pricing page as read on 2026-12-02; `npm run prices:check` prints how the live page differs and never writes the file.
+- `priceTable` reads Flow's price table format; `rateTable` reads the app's rates, a markup on provider cost or credits per `per_tokens` tokens.
+- `credits.quote(model, usage)` sums every category of a call and rounds once (`ceil` by default); a missing price is refused with `MISSING_PRICE`.
+- `credits.charge(user, model, usage, { key })` spends the quoted credits; the receipt's `call` keeps the provider cost and both tables' version and SHA-256.
+- `credits.margin({ from, to })` totals what users paid for calls against what the provider cost.
 - `npm run size` prints the code size.
 - Every source, script and test file is type-checked from its JSDoc; `npm run typecheck` runs `tsc` under `strict`.
 - The package ships `types/index.d.ts`, built from the JSDoc when it is packed, through `types` and an `exports` `types` condition.
