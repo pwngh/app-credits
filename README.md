@@ -32,7 +32,7 @@ It is new, and small on purpose. This is what stands behind it today:
 - CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 0.85 to 0.96 seconds, install included. A second run, which asks nothing, took 0.32 seconds.
 - CI also stops `npm start` with Ctrl-C while `npm ci` is running and checks that the next run installs and starts.
 - On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 10.7, 0.8 and 0.8 seconds. Warm starts took 0.25 seconds.
-- `npm run size` counts 801 lines of code in 19 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.4%.
+- `npm run size` counts 811 lines of code in 19 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.4%.
 - A clean install is 15 packages. economy-lab's own lockfile has 490.
 
 ## Quick start
