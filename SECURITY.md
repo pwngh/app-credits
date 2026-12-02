@@ -2,7 +2,7 @@
 
 ## Reporting
 
-Private vulnerability reporting is not turned on for this repository yet. Until it is, open an issue that says you have a security report, with no details, and the maintainer will set up a private channel.
+Report a vulnerability privately at https://github.com/pwngh/app-credits/security/advisories/new. Please do not put the details in a public issue.
 
 A problem in the ledger itself belongs to [`@pwngh/economy-lab`](https://github.com/pwngh/economy-lab).
 
