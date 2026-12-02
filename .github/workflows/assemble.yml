@@ -1,0 +1,106 @@
+name: assemble
+
+# The imported repositories and the balance proof. ci.yml runs economy-lab's own gate table and
+# nothing else (test/check-gate.test.ts holds that), so the checks that belong to App Credits
+# live here. IMPORTS.md lists what each imported directory is and where it came from.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assemble-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # packages/economy-edge keeps its own lockfile and toolchain, as upstream ran it.
+  economy-edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/economy-edge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: node --input-type=module -e "const edge = await import('./dist/index.js'); if (typeof edge.compose !== 'function') throw new Error('dist is missing compose');"
+
+  # packages/pwngh-money is @pwngh/money, with its own lockfile and toolchain.
+  money:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/pwngh-money
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - run: npm run check
+      - run: npm run emit -- out
+      - run: npm pack --dry-run
+
+  # The balance-hold suite on all four stores: memory, PostgreSQL, MySQL and the HTTP store.
+  # It fails if any store was skipped.
+  balances:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: economy
+          POSTGRES_PASSWORD: economy
+          POSTGRES_DB: economy_lab
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -U economy -d economy_lab"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: economy
+          MYSQL_DATABASE: economy_lab
+        ports:
+          - 3306:3306
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -peconomy"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://economy:economy@localhost:5432/economy_lab
+      MYSQL_TEST_URL: mysql://root:economy@localhost:3306/economy_lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run build:packages
+      - name: npm run test:balances
+        shell: bash
+        run: |
+          npm run test:balances 2>&1 | tee balances.log
+          for store in memory postgres mysql http; do
+            grep -q "^✔ balance holds ($store)" balances.log || { echo "the $store store did not pass"; exit 1; }
+          done
+          grep -Eq '^counted: .*, 0 fail, 0 skip$' balances.log || { echo 'a balance test failed or was skipped'; exit 1; }
