@@ -11,7 +11,7 @@ from a ledger that refuses to overdraw.
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![node 22.18 or newer](https://img.shields.io/badge/node-22.18%2B-3c873a)
 
-[Quick start](#quick-start) · [Presets](#presets) · [Use in your app](#use-in-your-app) · [What it will not do](#what-it-will-not-do) · [License](#license)
+[Quick start](#quick-start) · [Presets](#presets) · [Use in your app](#use-in-your-app) · [Prices and rates](#prices-and-rates) · [What it will not do](#what-it-will-not-do) · [License](#license)
 
 </div>
 
@@ -111,6 +111,28 @@ Without `database`, the journal is in memory. The preset defaults to `ai`; pass 
 - **Receipts** are read back from the committed journal: `id`, `kind`, `user`, `credits` (the change to the balance), `order`, `item`, `reason`, `member`, `at` and `replayed`. `member` is for team wallets and stays `null` until they land.
 - **Balances.** `pending` is credits added under a reason the preset makes wait, such as a card payment that can still be disputed. Under `ai` nothing waits. `held` is for metered calls in flight, and stays 0 until `meter` lands.
 - **economy-lab** is reached through `credits.engine`, which holds the economy, its worker and its ports.
+
+## Prices and rates
+
+Two tables price a model call. **Prices** are what the provider charges the app, in US cents per `per_tokens` tokens. **Rates** are what the app charges its users, in credits.
+
+```js
+const credits = await appCredits({
+  rates: { version: 'r1', credit_usd: '0.01', multiplier: '1.5' },
+});
+const usage = { input_tokens: 1000, output_tokens: 500 };
+console.log(credits.quote('claude-opus-5-5', usage).credits); // 2.1
+await credits.add('u1', 10, { key: 'evt_1' });
+const { call } = await credits.charge('u1', 'claude-opus-5-5', usage, { key: 'call_1' });
+console.log(call.providerUsd, call.prices.version); // 0.014 anthropic-2026-12-02
+```
+
+- **The shipped prices** are `prices/anthropic.json`, built from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing.md) as read on December 2, 2026. The file names the page and the date. `npm run prices:check` reads the page again and prints what changed; it never writes the file. Pass `prices` to use your own table.
+- **Rates** mark up the provider's cost (`multiplier`, with `credit_usd` the value of one credit), or set credits per `per_tokens` tokens for a model's categories. Without `rates`, one credit is one US cent at cost.
+- **The math** is exact integers with `@pwngh/money`. Every category of a call is summed first, then rounded once, up by default (`rounding` in the rates).
+- **A missing price** for a model, a category the call used or a modifier refuses the call with `MISSING_PRICE`. Nothing is priced at zero.
+- **Covered:** cache writes by TTL, cache reads, fast mode, Claude Haiku 5.5's prompts over 100,000 tokens and US-only inference. Server tools such as web search have no price in the shipped table, so a call that used one is refused.
+- **`charge`** spends the quoted credits. Its receipt's `call` keeps the provider's cost in USD and the version and SHA-256 of both tables. **`margin({ from, to })`** totals what users paid against what the provider cost.
 
 ## What it will not do
 
