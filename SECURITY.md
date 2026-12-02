@@ -10,4 +10,4 @@ Report a problem in the ledger itself to [`@pwngh/economy-lab`](https://github.c
 
 - The server trusts the actor named in each request. There is no sign-in. Don't expose it to a network you don't control.
 - `npm start` keeps the journal in memory, which is lost when the process stops. To keep it, set `DATABASE_URL` to a PostgreSQL database loaded with economy-lab's schema. The schema is in `node_modules/@pwngh/economy-lab/db/postgresql-schema.sql`.
-- `NODE_ENV=production` only refuses to start without a config. It is not a production setup.
+- `NODE_ENV=production` refuses to start without a config or without installed dependencies. It is not a production setup.

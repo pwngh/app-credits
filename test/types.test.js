@@ -1,6 +1,6 @@
 // @ts-check
-// Installs the packed tarball in a TypeScript project, compiles it under `strict` and checks
-// that wrong calls are refused.
+// This test installs the packed tarball in a TypeScript project and checks that the compiler
+// rejects wrong calls under `strict`.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

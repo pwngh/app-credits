@@ -94,8 +94,8 @@ let config = readConfig();
 const noAnswer = `No ${CONFIG}. Run npm start in a terminal, or pass --preset <name>.`;
 
 if (production) {
-  if (config === null) fail(`Refusing to start. NODE_ENV is production and there is no ${CONFIG}.`);
-  if (!installed()) fail('Refusing to start. The dependencies are not installed, and production installs nothing.');
+  if (config === null) fail(`Refusing to start because NODE_ENV is production and there is no ${CONFIG}.`);
+  if (!installed()) fail('Refusing to start because the dependencies are not installed. Production does not install them.');
 } else if (!options.preset && config === null && !stdin.isTTY) {
   fail(noAnswer);
 } else if (!installed()) {

@@ -101,7 +101,7 @@ These were in the first plan and are cut. None of them is built:
 - Retail awards, reservations and reversals.
 - Store purchase verification.
 - Compliance notes, a liability report or member data export.
-- Production gates. The server trusts the actor named in each request and has no sign-in. `NODE_ENV=production` only refuses to start without a config.
+- Production gates. The server trusts the actor named in each request and has no sign-in. `NODE_ENV=production` refuses to start without a config or without installed dependencies.
 
 ## Docs
 

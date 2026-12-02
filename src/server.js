@@ -46,6 +46,7 @@ export const formatReceipt = (title, rows) => {
 
 /**
  * Serves a preset's API on 127.0.0.1 and runs its worker. Resolves once it is listening.
+ * It listens on loopback only, because the API trusts the actor each request names.
  * @param {Preset} preset
  * @param {{ port: number, env?: EnvMap }} options `port` 0 takes any free port. `env` defaults to
  *   `process.env`.
