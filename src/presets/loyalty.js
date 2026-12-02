@@ -3,7 +3,7 @@
 import { app, DAY_MS, submitAll } from '../helpers.js';
 import { credits, earned, grantPromo, promo, spend } from '@pwngh/economy-lab';
 
-const points = async (economy) => (await economy.read.balance(promo('member'))).minor / 100n;
+const points = async (economy) => (await economy.read.balance(promo('member'))).minor;
 
 export default {
   name: 'loyalty',
@@ -28,21 +28,23 @@ export default {
     const before = await points(economy);
     clock.advance(30 * DAY_MS);
     await worker.sweep();
+    const afterFirst = await points(economy);
     await worker.sweep();
     const left = await points(economy);
-    const seller = (await economy.read.balance(earned('cafe'))).minor / 100n;
+    const seller = (await economy.read.balance(earned('cafe'))).minor;
     const owned = await economy.read.entitled('member', 'free-coffee');
     return {
       statuses,
+      expired: [before - afterFirst, afterFirst - left],
       left,
       seller,
       owned,
       rows: [
         ['Granted', '100 points'],
         ['Free coffee', `30 points${owned ? ', owned' : ''}`],
-        ['Expired', `${before - left} points`],
-        ['Points left', `${left} points`],
-        ['Seller earnings', `${seller} credits`],
+        ['Expired', `${(before - left) / 100n} points`],
+        ['Points left', `${left / 100n} points`],
+        ['Seller earnings', `${seller / 100n} credits`],
       ],
     };
   },

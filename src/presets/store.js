@@ -37,8 +37,8 @@ export default {
     const [paidCredits, paidPoints] = await tender(outcomes[2], -1);
     const [backCredits, backPoints] = await tender(outcomes[3], 1);
     const left = {
-      credits: (await economy.read.balance(spendable('shopper'))).minor / 100n,
-      points: (await economy.read.balance(promo('shopper'))).minor / 100n,
+      credits: (await economy.read.balance(spendable('shopper'))).minor,
+      points: (await economy.read.balance(promo('shopper'))).minor,
     };
     return {
       statuses,
@@ -48,7 +48,7 @@ export default {
         ['Refunded 10', `${backCredits} credits, ${backPoints} points`],
         ['Same refund again', statuses[4]],
         ['A 41 refund', statuses[5].toLowerCase().replaceAll('_', ' ')],
-        ['Shopper has left', `${left.credits} credits, ${left.points} points`],
+        ['Shopper has left', `${left.credits / 100n} credits, ${left.points / 100n} points`],
       ],
     };
   },

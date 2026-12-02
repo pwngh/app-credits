@@ -17,5 +17,5 @@ eachStore('store: refund 10 of a mixed payment as 6 credits and 4 points, once',
     ['Paid 50', '30 credits, 20 points'],
     ['Refunded 10', '6 credits, 4 points'],
   ]);
-  assert.deepEqual(result.left, { credits: 56n, points: 4n });
+  assert.deepEqual(result.left, { credits: 5_600n, points: 400n });
 });
