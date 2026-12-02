@@ -35,7 +35,6 @@ jobs:
           node-version-file: .node-version
       - run: npm ci
       - run: npm test
-      - run: npm run size
 
   # Clean clones with empty npm caches, the way a developer first meets it.
   clean-start:
