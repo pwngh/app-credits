@@ -21,6 +21,8 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { importedSlugs } from '../support/workspace-graph.ts';
+
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 interface Manifest {
@@ -82,8 +84,9 @@ const atLeast = (a: readonly number[], b: readonly number[]): boolean => {
 /** Root plus every packages/* manifest: the surfaces an installer reads. */
 function roster(): string[] {
   const packages = join(ROOT, 'packages');
+  const imported = importedSlugs(ROOT);
   const found = readdirSync(packages, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !imported.has(entry.name))
     .map((entry) => join('packages', entry.name, 'package.json'))
     .filter((path) => existsSync(join(ROOT, path)));
   return ['package.json', ...found.sort()];

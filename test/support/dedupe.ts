@@ -39,6 +39,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
+
 type Ts = typeof import('typescript');
 type Node = import('typescript').Node;
 type SourceFile = import('typescript').SourceFile;
@@ -162,8 +164,9 @@ export function sourceFiles(
   }
   const packages = join(root, 'packages');
   if (existsSync(packages)) {
+    const imported = importedSlugs(root);
     for (const slug of readdirSync(packages, { withFileTypes: true })) {
-      if (!slug.isDirectory()) continue;
+      if (!slug.isDirectory() || imported.has(slug.name)) continue;
       if (slug.name !== GENERATED_PACKAGE) {
         for (const path of walkDir(join(packages, slug.name, 'src'))) {
           found.push({ path, scope: slug.name, tree: 'shipped' });

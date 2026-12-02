@@ -51,8 +51,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { STEPS, TEST_TIMEOUT_MS } from '#scripts/check.ts';
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const IMPORTED = importedSlugs(ROOT);
 const BOUND = `--test-timeout=${TEST_TIMEOUT_MS}`;
 
 // This file's own children, bounded for the reason everything below is bounded.
@@ -75,7 +77,7 @@ function sourcesUnder(dir: string): string[] {
 /** Every test source this repository owns: the root suite plus each package's own. */
 function testSources(): string[] {
   const packages = readdirSync(join(ROOT, 'packages'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !IMPORTED.has(entry.name))
     .map((entry) => `packages/${entry.name}/test`)
     .filter((dir) => existsDir(dir));
   return [...sourcesUnder('test'), ...packages.flatMap(sourcesUnder)].sort();
@@ -97,6 +99,7 @@ function manifests(): string[] {
     for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+      if (dir === 'packages' && IMPORTED.has(entry.name)) continue;
       const next = `${dir}/${entry.name}`;
       if (existsDir(next) && hasManifest(next))
         found.push(`${next}/package.json`);

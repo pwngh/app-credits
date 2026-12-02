@@ -15,6 +15,8 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
+
 const PACKAGES = fileURLToPath(new URL('../packages', import.meta.url));
 const MANIFEST = join(PACKAGES, 'economy', 'manifest.json');
 
@@ -32,6 +34,7 @@ const siblings = (): { name: string; exports: string[]; bin: boolean }[] =>
       (d) =>
         d.isDirectory() && existsSync(join(PACKAGES, d.name, 'package.json')),
     )
+    .filter((d) => !importedSlugs(join(PACKAGES, '..')).has(d.name))
     .map((d) => {
       const json = readJson(join(PACKAGES, d.name, 'package.json'));
       return {

@@ -27,3 +27,9 @@ dist-site
 
 # docs/ is the gitignored generated API reference (wiped and rebuilt by every typedoc run).
 docs
+
+# Imported repositories own their formatting and check it in their own CI job (IMPORTS.md).
+# archive/ is kept for provenance only.
+packages/economy-edge
+packages/pwngh-money
+archive

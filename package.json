@@ -6,7 +6,9 @@
   },
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "!packages/economy-edge",
+    "!packages/pwngh-money"
   ],
   "imports": {
     "#src/*": "./src/*",

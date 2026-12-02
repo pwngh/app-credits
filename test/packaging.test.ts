@@ -15,6 +15,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
+
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PACKAGES = join(ROOT, 'packages');
 
@@ -44,6 +46,7 @@ const packages: Pkg[] = readdirSync(PACKAGES, { withFileTypes: true })
     (d) =>
       d.isDirectory() && existsSync(join(PACKAGES, d.name, 'package.json')),
   )
+  .filter((d) => !importedSlugs(ROOT).has(d.name))
   .map((d) => {
     const dir = join(PACKAGES, d.name);
     const json = JSON.parse(

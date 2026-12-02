@@ -61,13 +61,31 @@ export function readRootPackage(root: string): Member {
   };
 }
 
-/** Every directory under packages/ that carries a manifest, keyed by published name. */
+/**
+ * The directories under packages/ that the root manifest leaves out of the workspace with a
+ * `!packages/<slug>` entry. They are imported repositories that keep their own toolchain and
+ * lockfile (see IMPORTS.md), so the workspace loops skip them.
+ */
+export function importedSlugs(root: string): Set<string> {
+  const json = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+    workspaces?: readonly string[];
+  };
+  return new Set(
+    (json.workspaces ?? [])
+      .filter((entry) => entry.startsWith('!packages/'))
+      .map((entry) => entry.slice('!packages/'.length)),
+  );
+}
+
+/** Every workspace directory under packages/ that carries a manifest, keyed by published name. */
 export function readWorkspace(root: string): Map<string, Member> {
   const dir = join(root, 'packages');
+  const imported = importedSlugs(root);
   const members = new Map<string, Member>();
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const manifest = join(dir, entry.name, 'package.json');
     if (!entry.isDirectory() || !existsSync(manifest)) continue;
+    if (imported.has(entry.name)) continue;
     const json = readJson(manifest);
     const name = json.name ?? entry.name;
     members.set(name, {

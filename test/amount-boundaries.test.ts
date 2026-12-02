@@ -21,6 +21,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { createEconomy, memoryPorts } from '#src/index.ts';
 import { decodeAmounts, toAmount } from '#src/money.ts';
@@ -32,6 +33,7 @@ import { KINDS, SAMPLES } from '#test/support/operation-samples.ts';
 
 import type { Cache, InboxMessage } from '#src/ports.ts';
 import type { Operation } from '#src/contract.ts';
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
 
 // The bytes an older engine emit wrote for six hundred credits. Sixty thousand credits is itself
 // a valid amount, so nothing but the re-encode separates the two readings. A zero would prove
@@ -104,6 +106,7 @@ const WIRE_DECODERS: ReadonlyArray<
 ];
 
 const ROOT = new URL('../', import.meta.url);
+const IMPORTED = importedSlugs(fileURLToPath(ROOT));
 
 // The source the tree ships: the lab's own src/, and one src/ per package. A reader lives in the
 // lab; a writer of a stored column can live in either half, because the two SQL engines ship as
@@ -112,6 +115,7 @@ const SHIPPED_ROOTS = [
   'src',
   ...readdirSync(new URL('packages/', ROOT), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
+    .filter((entry) => !IMPORTED.has(entry.name))
     .map((entry) => `packages/${entry.name}/src`),
 ];
 

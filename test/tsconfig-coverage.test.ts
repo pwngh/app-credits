@@ -17,10 +17,13 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
+
 const run = promisify(execFile);
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PACKAGES = join(ROOT, 'packages');
+const IMPORTED = importedSlugs(ROOT);
 const TSC = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 
 interface Pkg {
@@ -73,6 +76,7 @@ const allPackages: Pkg[] = readdirSync(PACKAGES, { withFileTypes: true })
     (d) =>
       d.isDirectory() && existsSync(join(PACKAGES, d.name, 'tsconfig.json')),
   )
+  .filter((d) => !IMPORTED.has(d.name))
   .map((d) => ({
     slug: d.name,
     dir: join(PACKAGES, d.name),
@@ -209,8 +213,8 @@ const NO_TEST_DIR = new Map([
 ]);
 
 test('the sweep finds every package that keeps tests', () => {
-  const all = readdirSync(PACKAGES, { withFileTypes: true }).filter((d) =>
-    d.isDirectory(),
+  const all = readdirSync(PACKAGES, { withFileTypes: true }).filter(
+    (d) => d.isDirectory() && !IMPORTED.has(d.name),
   );
   assert.equal(
     packages.length,
@@ -325,7 +329,7 @@ test('every program nested inside a package is admitted, and compiles where it l
 
 test('every TypeScript file under packages/ is loaded by some program', async () => {
   const directories = readdirSync(PACKAGES, { withFileTypes: true }).filter(
-    (d) => d.isDirectory(),
+    (d) => d.isDirectory() && !IMPORTED.has(d.name),
   );
   assert.equal(
     allPackages.length,
@@ -520,7 +524,7 @@ test('every bench entry point has a caller, and the cadence rosters are exact', 
   const workflows = readdirSync(workflowDir)
     .filter((name) => name.endsWith('.yml'))
     .map((name) => readFileSync(join(workflowDir, name), 'utf8'));
-  assert.equal(workflows.length, 4, `read ${workflows.length} workflows`);
+  assert.equal(workflows.length, 5, `read ${workflows.length} workflows`);
 
   // The one spelling humans and workflows share. A workflow or compose line naming the raw path
   // also counts as a caller, because compose's bench service does exactly that.

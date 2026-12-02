@@ -87,8 +87,10 @@ import {
   walkSources,
 } from '#test/support/dedupe.ts';
 import type { NameGroup, ValueGroup, Walk } from '#test/support/dedupe.ts';
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const IMPORTED = importedSlugs(ROOT);
 
 const walk: Walk = await walkSources(ROOT);
 const shippedUnits = walk.units.filter((unit) => unit.tree === 'shipped');
@@ -639,6 +641,9 @@ function searchedFiles(dir: string): string[] {
     .flatMap((entry) => {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
+        if (dir === join(ROOT, 'packages') && IMPORTED.has(entry.name)) {
+          return [];
+        }
         return NOT_SEARCHED.has(entry.name) ? [] : searchedFiles(path);
       }
       return SEARCHED_EXTENSIONS.has(extname(entry.name)) ? [path] : [];

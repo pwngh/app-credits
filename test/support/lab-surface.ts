@@ -22,6 +22,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
+
 /** Whether a symbol can be used in an expression, or only in a type position. */
 export type SymbolKind = 'value' | 'type';
 
@@ -284,8 +286,9 @@ export function labSpecifiers(root: string): LabSpecifier[] {
       : [];
 
   const found: LabSpecifier[] = [];
+  const imported = importedSlugs(root);
   for (const slug of readdirSync(packages, { withFileTypes: true })) {
-    if (!slug.isDirectory()) continue;
+    if (!slug.isDirectory() || imported.has(slug.name)) continue;
     const home = join(packages, slug.name);
     const manifest = join(home, 'package.json');
     if (!existsSync(manifest)) continue;

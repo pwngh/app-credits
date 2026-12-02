@@ -22,6 +22,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { importedSlugs } from '#scripts/support/workspace-graph.ts';
+
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 /**
@@ -249,6 +251,7 @@ test('a package reaches into the lab only for what both trees read', () => {
   const packages = join(ROOT, 'packages');
   const rigs = readdirSync(packages, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
+    .filter((entry) => !importedSlugs(ROOT).has(entry.name))
     .flatMap((entry) => sourcesUnder(join(packages, entry.name)))
     .filter((path) => !path.includes(`${sep}dist${sep}`));
   assert.ok(rigs.length > 150, `the sweep read ${rigs.length} package sources`);
@@ -312,9 +315,11 @@ test('site/ carries no manifest, so it cannot become publishable', () => {
   const root = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
     workspaces?: readonly string[];
   };
+  // The two `!` entries leave the imported repositories out (IMPORTS.md); they keep their own
+  // lockfiles and are not published from here.
   assert.deepEqual(
     root.workspaces,
-    ['packages/*'],
+    ['packages/*', '!packages/economy-edge', '!packages/pwngh-money'],
     'a workspace glob other than packages/* changes what npm publish walks',
   );
 });

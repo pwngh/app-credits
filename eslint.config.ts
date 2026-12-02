@@ -111,6 +111,11 @@ export default tseslint.config(
       'docs/**',
       'apps/**',
       'packages/*/dist/**',
+      // Imported repositories keep their own lint config and run it in their own CI job
+      // (IMPORTS.md). archive/ is kept for provenance and is not built or tested.
+      'packages/economy-edge/**',
+      'packages/pwngh-money/**',
+      'archive/**',
     ],
   },
 
