@@ -4,6 +4,12 @@ import { SYSTEM, boot, earned, spendable, systemActor } from '@pwngh/economy-lab
 
 export const DAY_MS = 86_400_000;
 
+/** A clock that moves only when told to, for examples and tests that cross a deadline. */
+export const manualClock = (start = Date.UTC(2026, 0, 1)) => {
+  let now = start;
+  return { now: () => now, advance: (ms) => (now += ms) };
+};
+
 /** Every funding source waits `ms` before its credits pay out; `instant` top-ups clear at once. */
 export const horizons = (ms) => ({
   card: ms,
