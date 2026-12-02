@@ -22,7 +22,7 @@ import type { AppCredits, Balance, ErrorCode, Preset, Receipt, ReceiptRow } from
 declare const databaseUrl: string | undefined;
 const credits: AppCredits = await appCredits({ preset: 'ai' });
 const added: Receipt = await credits.add('u1', 100, { key: 'evt_1', reason: 'purchase' });
-const spent: Receipt = await credits.spend('u1', 4.25, { key: 'job_1', item: 'summary', member: 'alice' });
+const spent: Receipt = await credits.spend('u1', 4.25, { key: 'job_1', item: 'summary' });
 const refunded: Receipt = await credits.refund('job_1', { key: 'r_1' });
 const again: Receipt = await credits.refund('job_1', 4.25, { key: 'r_1', reason: 'bad answer' });
 const balance: Balance = await credits.balance('u1');
@@ -49,6 +49,8 @@ await credits.close();
 await credits.add('u1', 5, {});
 // @ts-expect-error amounts are numbers of credits
 await credits.add('u1', 5n, { key: 'k' });
+// @ts-expect-error a refund with an amount still needs its key
+await credits.refund('job_1', 4.25);
 // @ts-expect-error a spend names its item
 await credits.spend('u1', 5, { key: 'k' });
 // @ts-expect-error the balance is plain numbers

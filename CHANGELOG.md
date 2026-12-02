@@ -13,7 +13,7 @@
 - Amounts are credits with at most two decimals; more decimals are refused with `INVALID_AMOUNT`, never rounded.
 - A refused call throws `AppCreditsError` with a `code` and writes nothing; `INSUFFICIENT_CREDITS` carries `balance` and `needed`.
 - `refund` with an `amount` below the price is refused with `PARTIAL_REFUND_UNAVAILABLE` until economy-lab 0.8.0.
-- Receipts are read from the committed journal and name the spend's `member` and `seller` when given; the item stays the paying wallet's.
+- Receipts are read from the committed journal; `member` is `null` until team wallets.
 - `src/index.js` exports `appCredits`, `AppCreditsError`, the presets and the preset helpers; it no longer re-exports `@pwngh/economy-lab`.
 - `npm run size` prints the code size.
 - Every source, script and test file is type-checked from its JSDoc; `npm run typecheck` runs `tsc` under `strict`.

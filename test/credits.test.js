@@ -37,7 +37,6 @@ eachCredits('add, spend, refund, balance and history, with retries', presets.ai,
   assert.equal(spent.item, 'summary');
   assert.equal(spent.order, 'job_1');
   assert.equal(spent.member, null);
-  assert.equal(spent.seller, null);
   assert.deepEqual(await credits.spend('u1', 4.25, { key: 'job_1', item: 'summary' }), { ...spent, replayed: true });
   assert.deepEqual(await credits.balance('u1'), { available: 95.75, held: 0, pending: 0 });
 
@@ -81,8 +80,6 @@ eachCredits('a key reused for a different call is refused, not answered with the
   await credits.spend('u1', 5, { key: 'job_1', item: 'chat' });
   await refused(() => credits.spend('u1', 6, { key: 'job_1', item: 'chat' }), 'KEY_REUSED');
   await refused(() => credits.spend('u1', 5, { key: 'job_1', item: 'image' }), 'KEY_REUSED');
-  await refused(() => credits.spend('u1', 5, { key: 'job_1', item: 'chat', member: 'bob' }), 'KEY_REUSED');
-  await refused(() => credits.spend('u1', 5, { key: 'job_1', item: 'chat', seller: 'creator' }), 'KEY_REUSED');
   await refused(() => credits.add('u1', 50, { key: 'evt_1', reason: 'promo' }), 'KEY_REUSED');
   await credits.spend('u1', 2, { key: 'job_2', item: 'chat' });
   await credits.refund('job_2', { key: 'r_1' });
@@ -100,18 +97,21 @@ eachCredits('refunds: unknown orders, and partial refunds before economy-lab 0.8
   assert.deepEqual(await credits.balance('u1'), { available: 12, held: 0, pending: 0 });
 });
 
-eachCredits('a member is named on the receipt of a team spend, and the wallet owns the item', presets.ai, async (credits) => {
-  await credits.add('acme', 30, { key: 'evt_1' });
-  const spent = await credits.spend('acme', 3, { key: 'job_1', item: 'chat', member: 'alice' });
-  assert.equal(spent.member, 'alice');
-  assert.equal(spent.user, 'acme');
-  assert.equal(spent.item, 'chat');
-  assert.equal((await credits.history('acme'))[0].member, 'alice');
-  assert.equal(await credits.engine.economy.read.entitled('acme', 'chat'), false);
-  assert.equal((await credits.spend('acme', 1, { key: 'job_2', item: 'chat', member: 'acme' })).member, 'acme');
-  assert.deepEqual(await credits.balance('acme'), { available: 26, held: 0, pending: 0 });
-  await credits.refund('job_1', { key: 'r_1' });
-  assert.deepEqual(await credits.balance('acme'), { available: 29, held: 0, pending: 0 });
+eachCredits('an order is refunded once, and a refund key stays bound to its order', presets.ai, async (credits) => {
+  await credits.add('u1', 30, { key: 'evt_1' });
+  await credits.spend('u1', 3, { key: 'job_1', item: 'chat' });
+  await credits.spend('u1', 4, { key: 'job_2', item: 'chat' });
+  const first = await credits.refund('job_1', { key: 'r_1', reason: 'slow' });
+  // A new key for the same order returns the first refund; a repeated key keeps the first reason.
+  assert.equal((await credits.refund('job_1', { key: 'r_2', reason: 'other' })).id, first.id);
+  assert.equal((await credits.refund('job_1', { key: 'r_1', reason: 'other' })).reason, 'slow');
+  // The key that refunded job_1 can't refund another order. r_2 wrote nothing, so it is still free.
+  await refused(() => credits.refund('job_2', { key: 'r_1' }), 'KEY_REUSED');
+  assert.equal((await credits.refund('job_2', { key: 'r_2' })).order, 'job_2');
+  assert.deepEqual(await credits.balance('u1'), { available: 30, held: 0, pending: 0 });
+  // The wallet that paid owns what it bought until the refund.
+  await credits.spend('u1', 1, { key: 'job_3', item: 'image' });
+  assert.equal(await credits.engine.economy.read.entitled('u1', 'image'), true);
 });
 
 const clearing = {
