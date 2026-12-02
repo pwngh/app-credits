@@ -101,7 +101,7 @@ jobs:
           kill -INT $pids 2>/dev/null || true
           for _ in $(seq 1 100); do
             # npm start itself is this shell's child; wait reaps it below.
-            alive=$(for p in $pids; do [ "$p" != "$pid" ] && kill -0 "$p" 2>/dev/null && echo "$p"; done)
+            alive=$(for p in $pids; do [ "$p" != "$pid" ] && kill -0 "$p" 2>/dev/null && echo "$p"; done; true)
             [ -z "$alive" ] && break
             sleep 0.1
           done
