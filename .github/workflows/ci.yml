@@ -37,62 +37,71 @@ jobs:
       - run: npm test
       - run: npm run size
 
-  # A clean clone with an empty npm cache, the way a developer first meets it.
+  # Clean clones with empty npm caches, the way a developer first meets it.
   clean-start:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      npm_config_cache: ${{ runner.temp }}/empty-npm-cache
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - name: npm start for each preset
+      - name: npm start for each preset, each in a fresh clone
         shell: bash
         run: |
-          # Runs npm start until "App running", then sends Ctrl-C. Prints the seconds it took.
+          # In a clone: npm start until "App running", then Ctrl-C. Checks the receipt line.
           until_running() {
-            local log=$1; shift
+            local dir=$1 want=$2; shift 2
             local began=$(date +%s.%N)
-            setsid npm start --silent -- "$@" < /dev/null > "$log" 2>&1 &
+            (cd "$dir" && exec setsid npm start --silent -- "$@" < /dev/null > run.log 2>&1) &
             local pid=$!
-            for _ in $(seq 1 300); do
-              grep -q 'App running' "$log" && break
+            for _ in $(seq 1 600); do
+              grep -q 'App running' "$dir/run.log" && break
               kill -0 "$pid" 2>/dev/null || break
-              sleep 0.2
+              sleep 0.1
             done
-            echo "seconds to App running: $(awk "BEGIN { print $(date +%s.%N) - $began }")" >> "$log"
+            echo "seconds to App running: $(awk "BEGIN { print $(date +%s.%N) - $began }")" >> "$dir/run.log"
             kill -INT -- "-$pid" 2>/dev/null || true
             wait "$pid" || true
-            cat "$log"
-            grep -q 'App running' "$log"
+            cat "$dir/run.log"
+            grep -q 'App running' "$dir/run.log" && grep -Eq "$want" "$dir/run.log"
           }
-          test ! -d node_modules
-          echo '::group::cold start (installs with an empty npm cache)'
-          until_running cold.log --preset marketplace
-          echo '::endgroup::'
-          for preset in tipping game api-usage; do
-            until_running "$preset.log" --preset "$preset"
+          declare -A receipt=(
+            [marketplace]='Buyer has left +700 credits'
+            [tipping]='Fan keeps +150 credits'
+            [game]='Player has left +380 coins'
+            [api-usage]='Units left +88 units'
+          )
+          for preset in marketplace tipping game api-usage; do
+            echo "::group::$preset, cold"
+            git clone -q "file://$GITHUB_WORKSPACE" "$RUNNER_TEMP/$preset"
+            export npm_config_cache="$RUNNER_TEMP/npm-cache-$preset"
+            until_running "$RUNNER_TEMP/$preset" "${receipt[$preset]}" --preset "$preset"
+            echo '::endgroup::'
           done
-          echo '::group::second run with a config: asks nothing'
-          until_running warm.log
-          ! grep -q 'Which preset' warm.log
+          echo '::group::marketplace, second run: asks nothing'
+          until_running "$RUNNER_TEMP/marketplace" "${receipt[marketplace]}"
+          ! grep -q 'Which preset' "$RUNNER_TEMP/marketplace/run.log"
           echo '::endgroup::'
       - name: Ctrl-C during the install, then a rerun
         shell: bash
         run: |
-          export npm_config_cache="$RUNNER_TEMP/second-empty-npm-cache"
-          rm -rf node_modules
+          dir="$RUNNER_TEMP/interrupted"
+          git clone -q "file://$GITHUB_WORKSPACE" "$dir"
+          cd "$dir"
+          echo '{ "preset": "game" }' > app-credits.config.json
+          export npm_config_cache="$RUNNER_TEMP/npm-cache-interrupted"
           setsid npm start --silent < /dev/null > stopped.log 2>&1 &
           pid=$!
-          until grep -q 'Installing dependencies' stopped.log; do sleep 0.05; done
+          for _ in $(seq 1 300); do pgrep -f 'npm ci' > /dev/null && break; sleep 0.01; done
+          pgrep -f 'npm ci'
           kill -INT -- "-$pid"; wait "$pid" || true
           cat stopped.log
           test ! -f node_modules/.package-lock.json
           setsid npm start --silent < /dev/null > rerun.log 2>&1 &
           pid=$!
-          for _ in $(seq 1 300); do grep -q 'App running' rerun.log && break; sleep 0.2; done
+          for _ in $(seq 1 600); do grep -q 'App running' rerun.log && break; sleep 0.1; done
           kill -INT -- "-$pid"; wait "$pid" || true
           cat rerun.log
+          grep -q 'Installing dependencies' rerun.log
           grep -q 'App running' rerun.log

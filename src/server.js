@@ -24,22 +24,29 @@ export const formatReceipt = (title, rows) => {
 };
 
 /** Serves a preset's API on host:port and runs its worker. Resolves once it is listening. */
+// Loopback only: the API trusts the actor each request names.
 export async function serve(preset, { port, host = '127.0.0.1', env = process.env }) {
   const { economy, worker, ports } = await openEconomy(preset, { env });
   // Development trusts the actor named in each request. There is no production sign-in here.
   const api = createApi({ economy, ports, authenticate: false });
   const server = createServer(async (req, res) => {
-    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Readable.toWeb(req);
-    const response = await api(
-      new Request(`http://${req.headers.host}${req.url}`, {
-        method: req.method,
-        headers: req.headers,
-        body,
-        duplex: 'half',
-      }),
-    );
-    res.writeHead(response.status, Object.fromEntries(response.headers));
-    res.end(Buffer.from(await response.arrayBuffer()));
+    try {
+      const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Readable.toWeb(req);
+      const response = await api(
+        new Request(`http://${req.headers.host}${req.url}`, {
+          method: req.method,
+          headers: req.headers,
+          body,
+          duplex: 'half',
+        }),
+      );
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch (error) {
+      console.error(error);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
   });
   try {
     await new Promise((resolve, reject) => {

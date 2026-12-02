@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { presets } from '../src/index.js';
+import { presets } from '@pwngh/app-credits';
 import { eachStore } from './stores.js';
 
 eachStore('game: one sword, and an upgrade the player cannot afford', presets.game, async (economy) => {

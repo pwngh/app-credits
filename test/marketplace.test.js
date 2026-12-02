@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { DAY_MS, app, credits, presets, requestPayout } from '../src/index.js';
+import { DAY_MS, app, credits, presets, requestPayout } from '@pwngh/app-credits';
 import { eachStore } from './stores.js';
 
 const payout = (key) =>

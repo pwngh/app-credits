@@ -5,8 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
 
-process.chdir(new URL('.', import.meta.url).pathname);
+process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 
 const CONFIG = 'app-credits.config.json';
 const production = process.env.NODE_ENV === 'production';
@@ -42,7 +43,7 @@ async function ask(presets) {
   try {
     for (;;) {
       const answer = (await rl.question(`\nChoose 1-${names.length} [1]: `)).trim() || '1';
-      const name = names[Number(answer) - 1] ?? (presets[answer] ? answer : undefined);
+      const name = names[Number(answer) - 1] ?? (Object.hasOwn(presets, answer) ? answer : undefined);
       if (name) return name;
     }
   } finally {
@@ -52,10 +53,13 @@ async function ask(presets) {
 
 const options = flags(process.argv.slice(2));
 let config = readConfig();
+const noAnswer = `No ${CONFIG}. Run npm start in a terminal, or pass --preset <name>.`;
 
 if (production) {
   if (config === null) fail(`Refusing to start: NODE_ENV=production and no ${CONFIG}.`);
   if (!installed()) fail('Refusing to start: dependencies are not installed. Production installs nothing.');
+} else if (!options.preset && config === null && !stdin.isTTY) {
+  fail(noAnswer);
 } else if (!installed()) {
   console.log('Installing dependencies (npm ci)');
   const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], {
@@ -68,8 +72,8 @@ const { presets } = await import('./src/index.js');
 const { formatReceipt, receipt, serve } = await import('./src/server.js');
 
 const name = options.preset ?? config?.preset ?? (stdin.isTTY && !production ? await ask(presets) : null);
-if (name === null) fail(`No ${CONFIG}. Run npm start in a terminal, or pass --preset <name>.`);
-const preset = presets[name];
+if (name === null) fail(noAnswer);
+const preset = Object.hasOwn(presets, name) ? presets[name] : null;
 if (!preset) fail(`Unknown preset ${name}. Choose one of: ${Object.keys(presets).join(', ')}.`);
 if (config?.preset !== name) {
   config = { preset: name };
@@ -81,7 +85,7 @@ const wanted = Number(options.port ?? process.env.PORT ?? 3000);
 let app;
 for (let port = wanted; !app; port += 1) {
   try {
-    app = await serve(preset, { port, host: production ? '0.0.0.0' : '127.0.0.1' });
+    app = await serve(preset, { port });
     if (port !== wanted) console.log(`Port ${wanted} is in use, so the app took ${port}.`);
   } catch (error) {
     if (error.code !== 'EADDRINUSE' || port >= wanted + 20) throw error;

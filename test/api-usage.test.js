@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { presets } from '../src/index.js';
+import { presets } from '@pwngh/app-credits';
 import { eachStore } from './stores.js';
 
 eachStore('api usage: three charges, 88 left, an 89-unit job refused', presets['api-usage'], async (economy) => {

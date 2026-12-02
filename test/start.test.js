@@ -7,8 +7,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'app-credits-start-'));
 for (const path of ['start.mjs', 'src', 'package.json', 'package-lock.json']) {
   cpSync(join(ROOT, path), join(dir, path), { recursive: true, preserveTimestamps: true });
@@ -21,7 +22,8 @@ function start(args, { env = {}, until } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['start.mjs', ...args], {
       cwd: dir,
-      env: { ...process.env, NODE_ENV: '', ...env },
+      // The memory journal: these tests are about startup, not storage.
+      env: { ...process.env, DATABASE_URL: '', NODE_ENV: '', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -58,7 +60,8 @@ test('an occupied port moves to a free one, and a second run asks nothing', asyn
   const busy = blocker.address().port;
   try {
     const first = await start(['--preset', 'marketplace', '--port', String(busy)], { until: 'App running' });
-    assert.match(first.output, new RegExp(`Port ${busy} is in use, so the app took ${busy + 1}`));
+    const moved = first.output.match(new RegExp(`Port ${busy} is in use, so the app took (\\d+)`));
+    assert.ok(moved && Number(moved[1]) !== busy, first.output);
     assert.match(first.output, /Buyer has left\s+700 credits/);
     assert.match(first.output, /App running at http:\/\/127\.0\.0\.1:\d+/);
   } finally {

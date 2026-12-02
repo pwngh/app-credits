@@ -35,12 +35,14 @@ export default {
       job('job_4', 89),
     ]);
     const b = await balances(economy, ['customer']);
+    const committedJobs = outcomes.slice(1, 5).filter((o) => o.status === 'committed');
+    const charged = await Promise.all(committedJobs.map((o) => moved(economy, o, spendable('customer'))));
     return {
       statuses,
       balances: b,
       rows: [
         ['Prepaid', `${await moved(economy, outcomes[0], spendable('customer'))} units`],
-        ['Jobs charged', `${statuses.slice(1, 5).filter((s) => s === 'committed').length} x 4 units`],
+        ['Jobs charged', `${charged.length} jobs, ${-charged.reduce((sum, units) => sum + units, 0n)} units`],
         ['89-unit job', statuses[5].toLowerCase().replaceAll('_', ' ')],
         ['Units left', `${b.customer} units`],
       ],

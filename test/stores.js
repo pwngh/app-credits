@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { postgresStore } from '@pwngh/economy-lab/engines/postgres';
 
-import { openEconomy } from '../src/index.js';
+import { openEconomy } from '@pwngh/app-credits';
 
 /** A clock the test moves by hand. */
 export const testClock = (start = Date.UTC(2026, 0, 1)) => {
