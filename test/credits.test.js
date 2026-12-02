@@ -131,7 +131,7 @@ eachCredits('credits that have not cleared are pending, not available', clearing
 });
 
 test('bad input is refused before anything is written', async () => {
-  const credits = await appCredits();
+  const credits = await appCredits({ prices: { worker: false } });
   try {
     for (const amount of [0, -1, 1.234, Number.NaN, Infinity, 1e21, '5', 5n]) {
       await refused(() => credits.add('u1', /** @type {number} */ (amount), { key: `k${String(amount)}` }), 'INVALID_AMOUNT');

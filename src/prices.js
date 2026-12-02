@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 
 import { divRound } from '@pwngh/money';
 
+import { UNSAFE_KEYS, parseJson } from './json.js';
+
 /** @import { Rounding } from '@pwngh/money' */
 
 /**
@@ -22,7 +24,10 @@ import { divRound } from '@pwngh/money';
  * @property {Readonly<Record<string, string>>} aliases Other IDs for a model, such as a dated one.
  * @property {Readonly<Record<string, number>>} longPrompt Models priced higher above this many prompt tokens.
  * @property {Readonly<Record<string, Ratio>>} geo Multipliers by `usage.inference_geo`, such as `us`.
- * @property {string} sha256 SHA-256 of the table's canonical JSON.
+ * @property {Readonly<Record<string, Ratio>>} confirmed Rows the account's own bill confirmed, and the
+ *   factor it pays on them: `1` for list price, or its discount.
+ * @property {readonly string[]} unconfirmed New rows the bill has not confirmed yet.
+ * @property {string} sha256 SHA-256 of the table's canonical JSON. A snapshot is named by it.
  */
 
 /**
@@ -34,6 +39,9 @@ import { divRound } from '@pwngh/money';
  * @property {Ratio | null} multiplier The default markup on provider cost, or null for none.
  * @property {Readonly<Record<string, RateRow>>} models By model ID.
  * @property {Rounding} rounding How the one rounding per call goes. Default `ceil`.
+ * @property {'list' | 'actual'} cost What derived rates mark up: the list price, or what the
+ *   account's bill confirmed it pays. Default `list`.
+ * @property {Ratio | null} floor The least a call is charged, as a multiple of its provider cost.
  * @property {string} sha256 SHA-256 of the rates' canonical JSON.
  */
 
@@ -52,6 +60,18 @@ import { divRound } from '@pwngh/money';
  */
 
 /**
+ * What a call is priced at: the provider prices, the prices derived rates follow, and the rates.
+ * `credits.prices.current()` returns one; a call held at it is charged at it.
+ * @typedef {object} Pricing
+ * @property {PriceTable} prices What the provider charges now.
+ * @property {PriceTable} [basis] What derived rates follow. It lags `prices` while a rate increase
+ *   waits out its notice. Default: `prices`.
+ * @property {Rates} rates
+ * @property {boolean} [refuseUnconfirmed] Refuse rows the bill has not confirmed yet.
+ * @property {boolean} [expired] The prices are too old to charge with.
+ */
+
+/**
  * The price of one call.
  * @typedef {object} Quote
  * @property {number} credits What the user is charged, rounded once.
@@ -59,6 +79,7 @@ import { divRound } from '@pwngh/money';
  * @property {string} providerUsd What the provider charges the app, as an exact decimal in USD.
  * @property {string} priceKey The price table row that priced the call.
  * @property {{ version: string, sha256: string }} prices
+ * @property {{ version: string, sha256: string }} basis The prices derived rates followed.
  * @property {{ version: string, sha256: string }} rates
  */
 
@@ -70,8 +91,6 @@ import { divRound } from '@pwngh/money';
 /** The token counts every response reports. Present, each must be a count. */
 const KNOWN = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'];
 
-/** Keys that could reach an object's prototype. Tables never have them. */
-const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** Credits have two decimals, so one credit is 100 minor units. */
 const CREDIT_MINOR = 100n;
@@ -79,10 +98,10 @@ const CREDIT_MINOR = 100n;
 /** Rounding modes @pwngh/money offers. */
 const ROUNDINGS = /** @type {const} */ (['floor', 'ceil', 'trunc', 'halfEven', 'halfUp']);
 
-/** A refused price lookup or a malformed table. */
+/** A refused price lookup, a malformed table or a refused price command. */
 export class PriceError extends Error {
   /**
-   * @param {'MISSING_PRICE' | 'INVALID_USAGE' | 'INVALID_TABLE'} code
+   * @param {'MISSING_PRICE' | 'INVALID_USAGE' | 'INVALID_TABLE' | 'STALE_PRICES' | 'REFUSED'} code
    * @param {string} message
    */
   constructor(code, message) {
@@ -114,7 +133,7 @@ const isObject = (value) => typeof value === 'object' && value !== null && !Arra
  */
 function entries(value, where) {
   const list = Object.entries(value);
-  for (const [key] of list) if (UNSAFE.has(key)) invalid(`${where} has the key ${key}.`);
+  for (const [key] of list) if (UNSAFE_KEYS.has(key)) invalid(`${where} has the key ${key}.`);
   return list;
 }
 
@@ -128,6 +147,19 @@ export function decimal(text, where) {
   if (typeof text !== 'string' || !/^\d{1,15}(\.\d{1,15})?$/.test(text)) invalid(`${where} must be a decimal string such as "1.5".`);
   const [whole, fraction = ''] = text.split('.');
   return Object.freeze({ num: BigInt(whole + fraction), den: 10n ** BigInt(fraction.length) });
+}
+
+/**
+ * A decimal string times `scale`, which must come out a whole number.
+ * @param {unknown} text
+ * @param {bigint} scale
+ * @param {string} where
+ * @returns {bigint}
+ */
+export function units(text, scale, where) {
+  const { num, den } = decimal(text, where);
+  if ((num * scale) % den !== 0n) invalid(`${where} is not a whole number of units.`);
+  return (num * scale) / den;
 }
 
 /**
@@ -159,20 +191,41 @@ export function canonical(value) {
 /** @param {unknown} value */
 const sha256 = (value) => createHash('sha256').update(canonical(value)).digest('hex');
 
+/** Each table this module read, and the JSON it was read from. */
+const RAW = new WeakMap();
+
 /**
- * Whether `source` is a table this module already read: frozen, with its hash and a parsed field.
+ * The JSON a price table or rates were read from, as a new object.
+ * @param {PriceTable | Rates} table
+ * @returns {object}
+ */
+export function rawTable(table) {
+  const text = RAW.get(table);
+  if (text === undefined) invalid('Only tables that priceTable or rateTable read have their JSON.');
+  return /** @type {object} */ (parseJson(text));
+}
+
+/**
+ * Whether `source` is a table this module already read, with a field only that kind has.
  * @param {unknown} source
  * @param {string} field
  * @returns {boolean}
  */
-const isTable = (source, field) => isObject(source) && Object.isFrozen(source) && typeof source.sha256 === 'string' && field in source;
+const isTable = (source, field) => isObject(source) && RAW.has(source) && field in source;
 
 /**
- * Reads JSON from a path or file URL, or takes an object as it is.
+ * Reads JSON from a path or file URL strictly, or takes an object as it is.
  * @param {string | URL | object} source
  * @returns {unknown}
  */
-const load = (source) => (typeof source === 'string' || source instanceof URL ? JSON.parse(readFileSync(source, 'utf8')) : source);
+function load(source) {
+  if (typeof source !== 'string' && !(source instanceof URL)) return source;
+  try {
+    return parseJson(readFileSync(source, 'utf8'));
+  } catch (error) {
+    return invalid(`${String(source)} is not a price file: ${/** @type {Error} */ (error).message}`);
+  }
+}
 
 /**
  * Reads and checks a provider price table.
@@ -184,6 +237,7 @@ export function priceTable(source) {
   const raw = load(source);
   if (!isObject(raw)) invalid('A price table is a JSON object.');
   const { version, currency, per_tokens: perTokens, models, aliases = {}, long_prompt: longPrompt = {}, inference_geo: geo = {} } = raw;
+  const { confirmed = {}, unconfirmed = [] } = raw;
   if (typeof version !== 'string' || version === '') invalid('version must be a non-empty string.');
   if (currency !== 'USD') invalid('currency must be USD: prices are US cents.');
   const per = count(perTokens, 'per_tokens');
@@ -215,7 +269,16 @@ export function priceTable(source) {
   /** @type {Record<string, Ratio>} */
   const geos = Object.create(null);
   for (const [where, multiplier] of entries(geo, 'inference_geo')) geos[where] = decimal(multiplier, `inference_geo.${where}`);
-  return Object.freeze({
+  if (!isObject(confirmed) || !Array.isArray(unconfirmed)) invalid('confirmed must be an object and unconfirmed a list.');
+  /** @type {Record<string, Ratio>} */
+  const factors = Object.create(null);
+  for (const [row, factor] of entries(confirmed, 'confirmed')) {
+    const f = decimal(factor, `confirmed.${row}`);
+    if (!(row in rows) || f.num === 0n || f.num > f.den) invalid(`confirmed.${row} must name a row and a factor above 0 and at most 1.`);
+    factors[row] = f;
+  }
+  for (const row of unconfirmed) if (typeof row !== 'string' || !(row in rows)) invalid('unconfirmed must list rows in the table.');
+  const table = Object.freeze({
     version,
     currency,
     perTokens: per,
@@ -223,8 +286,12 @@ export function priceTable(source) {
     aliases: Object.freeze(alias),
     longPrompt: Object.freeze(long),
     geo: Object.freeze(geos),
+    confirmed: Object.freeze(factors),
+    unconfirmed: Object.freeze([.../** @type {string[]} */ (unconfirmed)]),
     sha256: sha256(raw),
   });
+  RAW.set(table, canonical(raw));
+  return table;
 }
 
 /**
@@ -241,13 +308,14 @@ export function rateTable(source) {
   if (isTable(source, 'creditUsd')) return /** @type {Rates} */ (source);
   const raw = load(source);
   if (!isObject(raw)) invalid('Rates are a JSON object.');
-  const { version, credit_usd: creditUsd, multiplier, models = {}, rounding = 'ceil' } = raw;
+  const { version, credit_usd: creditUsd, multiplier, models = {}, rounding = 'ceil', cost = 'list', floor } = raw;
   if (typeof version !== 'string' || version === '') invalid('version must be a non-empty string.');
   const credit = decimal(creditUsd, 'credit_usd');
   if (credit.num === 0n) invalid('credit_usd must be above zero.');
   if (typeof rounding !== 'string' || !(/** @type {readonly string[]} */ (ROUNDINGS).includes(rounding))) {
     invalid(`rounding must be one of ${ROUNDINGS.join(', ')}.`);
   }
+  if (cost !== 'list' && cost !== 'actual') invalid('cost must be list or actual.');
   if (!isObject(models)) invalid('models must be an object.');
   /** @type {Record<string, RateRow>} */
   const rows = Object.create(null);
@@ -266,15 +334,19 @@ export function rateTable(source) {
       credits: Object.freeze(absolute),
     });
   }
-  return Object.freeze({
+  const table = Object.freeze({
     version,
     creditUsd: credit,
     creditUsdText: /** @type {string} */ (creditUsd),
     multiplier: multiplier === undefined ? null : decimal(multiplier, 'multiplier'),
     models: Object.freeze(rows),
     rounding: /** @type {Rounding} */ (rounding),
+    cost,
+    floor: floor === undefined ? null : decimal(floor, 'floor'),
     sha256: sha256(raw),
   });
+  RAW.set(table, canonical(raw));
+  return table;
 }
 
 /**
@@ -348,14 +420,14 @@ export function plus(a, b) {
  * @returns {string}
  */
 export function toDecimal(value) {
-  let places = 0n;
-  let den = value.den;
-  while (den % 2n === 0n || den % 5n === 0n) {
-    den /= den % 2n === 0n ? 2n : 5n;
-    places += 1n;
-  }
-  const scale = 10n ** (den === 1n ? places : 12n);
-  const scaled = divRound(value.num * scale, value.den, 'halfEven');
+  const g = gcd(value.num, value.den) || 1n;
+  const [num, den] = [value.num / g, value.den / g];
+  let [twos, fives, rest] = [0n, 0n, den];
+  for (; rest % 2n === 0n; twos += 1n) rest /= 2n;
+  for (; rest % 5n === 0n; fives += 1n) rest /= 5n;
+  const scale = 10n ** (rest === 1n ? (twos > fives ? twos : fives) : 12n);
+  // A decimal that ends is exact at any size; one that doesn't is rounded at 12 places.
+  const scaled = rest === 1n ? (num * scale) / den : divRound(num * scale, den, 'halfEven');
   if (scale === 1n) return scaled.toString();
   const text = scaled.toString().padStart(Number(scale.toString().length), '0');
   const cut = text.length - (scale.toString().length - 1);
@@ -388,31 +460,50 @@ function priceKey(table, model, usage, counts) {
   return `${base}${speed === 'fast' ? ' fast' : ''}${long ? ' long' : ''}`;
 }
 
+/** One, as a ratio. */
+const ONE = Object.freeze({ num: 1n, den: 1n });
+
+/**
+ * The multiplier a table sets for where the call ran.
+ * @param {PriceTable} table
+ * @param {unknown} geo `usage.inference_geo`.
+ * @returns {Ratio}
+ */
+function geoFactor(table, geo) {
+  if (geo === undefined || geo === null || geo === 'global' || geo === 'not_available') return ONE;
+  if (typeof geo !== 'string' || !Object.hasOwn(table.geo, geo)) throw new PriceError('MISSING_PRICE', `No price for inference_geo ${String(geo)}.`);
+  return table.geo[geo];
+}
+
 /**
  * Prices one call: what the provider charges the app and what the app charges the user. Every
  * category is summed first and rounded once. A model, category or modifier with no price is
  * refused with `MISSING_PRICE`, never priced at zero.
- * @param {{ prices: PriceTable, rates: Rates }} tables
+ * @param {Pricing} pricing
  * @param {string} model The model ID the call used.
  * @param {Usage} usage The response's `usage`, or a worst case in the same shape.
  * @returns {Quote}
  */
-export function quote({ prices, rates }, model, usage) {
+export function quote(pricing, model, usage) {
+  const { prices, basis = pricing.prices, rates } = pricing;
   const counts = categories(usage);
   const fields = /** @type {Record<string, unknown>} */ (usage);
   const key = priceKey(prices, model, fields, counts);
   if (!Object.hasOwn(prices.models, key)) throw new PriceError('MISSING_PRICE', `No ${prices.currency} price for ${key}.`);
+  if (pricing.expired) throw new PriceError('STALE_PRICES', `The provider prices (${prices.version}) are too old to charge with.`);
+  if (pricing.refuseUnconfirmed && prices.unconfirmed.includes(key)) {
+    throw new PriceError('MISSING_PRICE', `The price for ${key} is not yet confirmed by your bill.`);
+  }
   const provider = prices.models[key];
+  const derivedRow = Object.hasOwn(basis.models, key) ? basis.models[key] : null;
   const base = key.split(' ')[0];
   const rate = Object.hasOwn(rates.models, base) ? rates.models[base] : null;
   const multiplier = rate?.multiplier ?? rates.multiplier;
-  const geo = fields.inference_geo ?? 'global';
-  /** @type {Ratio} */
-  let geoFactor = { num: 1n, den: 1n };
-  if (geo !== 'global' && geo !== 'not_available') {
-    if (typeof geo !== 'string' || !Object.hasOwn(prices.geo, geo)) throw new PriceError('MISSING_PRICE', `No price for inference_geo ${String(geo)}.`);
-    geoFactor = prices.geo[geo];
-  }
+  // What the provider charges: the list price, times the factor the bill confirmed for this row.
+  const paid = Object.hasOwn(prices.confirmed, key) ? prices.confirmed[key] : ONE;
+  const geo = geoFactor(prices, fields.inference_geo);
+  const derivedGeo = geoFactor(basis, fields.inference_geo);
+  const derivedPaid = rates.cost === 'actual' && Object.hasOwn(basis.confirmed, key) ? basis.confirmed[key] : ONE;
   // The provider cost in the table's minor units, and the charge in credit minor units, both exact.
   /** @type {Ratio} */
   let cost = { num: 0n, den: 1n };
@@ -422,20 +513,26 @@ export function quote({ prices, rates }, model, usage) {
     if (n === 0n) continue;
     const price = Object.hasOwn(provider, category) ? provider[category] : null;
     if (price === null) throw new PriceError('MISSING_PRICE', `No ${prices.currency} price for ${category} on ${key}.`);
-    const spent = { num: n * price * geoFactor.num, den: prices.perTokens * geoFactor.den };
-    cost = plus(cost, spent);
+    cost = plus(cost, { num: n * price * geo.num * paid.num, den: prices.perTokens * geo.den * paid.den });
     const absolute = rate && Object.hasOwn(rate.credits, category) ? rate.credits[category] : null;
     if (absolute !== null && rate !== null) {
       charge = plus(charge, { num: n * absolute.num * CREDIT_MINOR, den: rate.perTokens * absolute.den });
     } else if (multiplier !== null) {
+      const followed = derivedRow && Object.hasOwn(derivedRow, category) ? derivedRow[category] : null;
+      if (followed === null) throw new PriceError('MISSING_PRICE', `No ${prices.currency} price for ${category} on ${key} in ${basis.version}.`);
       // credits = cost in USD x multiplier / USD per credit; the table's minor unit is a cent.
       charge = plus(charge, {
-        num: spent.num * multiplier.num * rates.creditUsd.den * CREDIT_MINOR,
-        den: spent.den * multiplier.den * rates.creditUsd.num * 100n,
+        num: n * followed * derivedGeo.num * derivedPaid.num * multiplier.num * rates.creditUsd.den * CREDIT_MINOR,
+        den: basis.perTokens * derivedGeo.den * derivedPaid.den * multiplier.den * rates.creditUsd.num * 100n,
       });
     } else {
       throw new PriceError('MISSING_PRICE', `No rate for ${category} on ${base}.`);
     }
+  }
+  // The floor: never less than the provider cost times `floor`, in credits.
+  if (rates.floor !== null) {
+    const least = { num: cost.num * rates.floor.num * rates.creditUsd.den * CREDIT_MINOR, den: cost.den * rates.floor.den * rates.creditUsd.num * 100n };
+    if (least.num * charge.den > charge.num * least.den) charge = least;
   }
   const minor = divRound(charge.num, charge.den, rates.rounding);
   return {
@@ -444,6 +541,7 @@ export function quote({ prices, rates }, model, usage) {
     providerUsd: toDecimal({ num: cost.num, den: cost.den * 100n }),
     priceKey: key,
     prices: { version: prices.version, sha256: prices.sha256 },
+    basis: { version: basis.version, sha256: basis.sha256 },
     rates: { version: rates.version, sha256: rates.sha256 },
   };
 }

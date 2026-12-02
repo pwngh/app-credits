@@ -1,33 +1,12 @@
 // @ts-check
-// Reads Anthropic's pricing page, in its Markdown form, into a price table. It refuses a page
-// whose tables or wording changed rather than guess.
+// Reads Anthropic's pricing page, in its Markdown form, into a price table. Model names on the page
+// join to model IDs through Anthropic's Models API. It refuses a page whose tables, wording or
+// modifier sections changed rather than guess.
+
+import { units } from './prices.js';
 
 /** Where the page lives. `.md` serves the same page as Markdown. */
 export const PRICING_PAGE = 'https://platform.claude.com/docs/en/about-claude/pricing.md';
-
-/**
- * Model names on the page and their API IDs, from Anthropic's model list. A row whose name is not
- * here, and is not marked retired, stops the build.
- */
-export const MODEL_IDS = Object.freeze({
-  'Claude Fable 5.2': 'claude-fable-5-2',
-  'Claude Mythos 5.2': 'claude-mythos-5-2',
-  'Claude Fable 5.1': 'claude-fable-5-1',
-  'Claude Mythos 5.1': 'claude-mythos-5-1',
-  'Claude Fable 5': 'claude-fable-5',
-  'Claude Mythos 5': 'claude-mythos-5',
-  'Claude Opus 5.5': 'claude-opus-5-5',
-  'Claude Opus 5': 'claude-opus-5',
-  'Claude Opus 4.8': 'claude-opus-4-8',
-  'Claude Opus 4.7': 'claude-opus-4-7',
-  'Claude Opus 4.6': 'claude-opus-4-6',
-  'Claude Opus 4.5': 'claude-opus-4-5',
-  'Claude Sonnet 5.5': 'claude-sonnet-5-5',
-  'Claude Sonnet 5': 'claude-sonnet-5',
-  'Claude Sonnet 4.6': 'claude-sonnet-4-6',
-  'Claude Haiku 5.5': 'claude-haiku-5-5',
-  'Claude Haiku 4.5': 'claude-haiku-4-5',
-});
 
 /** Dated IDs a response can report, and the model they price as. */
 export const DATED_IDS = Object.freeze({
@@ -42,12 +21,36 @@ const PRICE = /^\$(\d+(?:\.\d+)?) (?:USD )?\/ MTok(?:<sup>\d+<\/sup>)?$/;
 const LONG = /^(.+) \(for prompts (up to|over) ([\d,]+) tokens\)$/;
 
 /**
+ * The sections under "Feature-specific pricing". Caching, data residency, fast mode and long
+ * prompts are priced; batch and tool prices are refused when a call uses them. Any other section
+ * is a modifier App Credits does not know, so the page is refused.
+ */
+const MODIFIERS = [
+  '### Prompt caching',
+  '### Data residency pricing',
+  '### Fast mode pricing',
+  '### Batch processing',
+  '### Long context pricing',
+  '### Tool use pricing',
+  '### Specific tool pricing',
+];
+
+/** A pricing page App Credits refuses to read. */
+export class PageError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(`The pricing page changed: ${message}`);
+    this.name = 'PageError';
+  }
+}
+
+/**
  * A refused page.
  * @param {string} message
  * @returns {never}
  */
 const changed = (message) => {
-  throw new Error(`The pricing page changed: ${message}`);
+  throw new PageError(message);
 };
 
 /**
@@ -88,18 +91,22 @@ function dollars(cell) {
 }
 
 /**
- * The model ID for a name cell, or null for a retired model.
+ * The model ID for a name cell, or null for a retired model or one the Models API does not list.
  * @param {string} cell
+ * @param {ReadonlyMap<string, string>} names Display names to model IDs, from the Models API.
+ * @param {Record<string, string>} joined Collects each name used and its ID.
  * @returns {{ id: string, tier: 'up to' | 'over' | null, threshold: number } | null}
  */
-function model(cell) {
+function model(cell, names, joined) {
   const name = cell.replace(/ \(\[(?:limited availability|retired[^\]]*)\]\([^)]*\)\)$/, '');
   if (/\(\[retired/.test(cell)) return null;
   const long = LONG.exec(name);
   const plain = long ? long[1] : name;
-  if (!Object.hasOwn(MODEL_IDS, plain)) changed(`unknown model "${cell}".`);
+  const id = names.get(plain);
+  if (id === undefined) return null;
+  joined[plain] = id;
   return {
-    id: MODEL_IDS[/** @type {keyof typeof MODEL_IDS} */ (plain)],
+    id,
     tier: long ? /** @type {'up to' | 'over'} */ (long[2]) : null,
     threshold: long ? Number(long[3].replaceAll(',', '')) : 0,
   };
@@ -108,31 +115,63 @@ function model(cell) {
 /**
  * Dollars per million tokens as an integer of cents per `perTokens` tokens.
  * @param {string} decimal Exact decimal dollars, such as `0.125`.
- * @param {bigint} perTokens
+ * @param {bigint} perTokens A power of ten, at least one million.
  * @returns {number}
  */
 function cents(decimal, perTokens) {
-  const [whole, fraction = ''] = decimal.split('.');
-  const num = BigInt(whole + fraction) * 100n * perTokens;
-  const den = 10n ** BigInt(fraction.length) * 1_000_000n;
-  if (num % den !== 0n) changed(`${decimal} is not a whole number of cents per ${perTokens} tokens.`);
-  return Number(num / den);
+  try {
+    return Number(units(decimal, perTokens / 10_000n, 'price'));
+  } catch {
+    return changed(`${decimal} is not a whole number of cents per ${perTokens} tokens.`);
+  }
 }
 
 /**
- * Builds a price table from the pricing page's Markdown.
+ * Where a page came from: when it was read, the SHA-256 of its exact bytes, the Models API's names
+ * it was joined with, and the response's `ETag` and `Last-Modified` when sent.
+ * @typedef {object} PageSource
+ * @property {string} read
+ * @property {string} sha256
+ * @property {ReadonlyMap<string, string>} names Display names to model IDs.
+ * @property {string} [url] Default: the pricing page.
+ * @property {string} [models] SHA-256 of the Models API response the names came from.
+ * @property {string} [etag]
+ * @property {string} [lastModified]
+ */
+
+/**
+ * Checks that the feature-specific sections are the ones App Credits prices or refuses.
+ * @param {string[]} lines
+ */
+function modifiers(lines) {
+  const start = lines.indexOf('## Feature-specific pricing');
+  if (start === -1) changed('no "## Feature-specific pricing" heading.');
+  const end = lines.findIndex((line, i) => i > start && /^## /.test(line));
+  const found = lines.slice(start + 1, end === -1 ? undefined : end).filter((line) => /^### /.test(line));
+  const extra = found.filter((heading) => !MODIFIERS.includes(heading));
+  if (extra.length > 0 || found.length !== MODIFIERS.length) {
+    changed(`the feature-specific sections differ (${extra.join(', ') || 'one is missing'}).`);
+  }
+}
+
+/**
+ * Builds a price table from the pricing page's Markdown. Rows for models the Models API does not
+ * list are left out.
  * @param {string} markdown
- * @param {{ read: string, sha256: string }} source When the page was read and its SHA-256.
+ * @param {PageSource} source
  * @returns {object} A table `priceTable` reads.
  */
 export function pricesFromPage(markdown, source) {
   const lines = markdown.split('\n').map((line) => line.trimEnd());
+  modifiers(lines);
+  /** @type {Record<string, string>} */
+  const joined = {};
   /** @type {Map<string, Record<string, string>>} */
   const found = new Map();
   /** @type {Record<string, number>} */
   const longPrompt = {};
   for (const [name, input, write5m, write1h, read, output] of table(lines, '## Model pricing', MODEL_HEADER)) {
-    const m = model(name);
+    const m = model(name, source.names, joined);
     if (m === null) continue;
     const key = m.tier === 'over' ? `${m.id} long` : m.id;
     if (m.tier !== null) longPrompt[m.id] = m.threshold;
@@ -148,8 +187,9 @@ export function pricesFromPage(markdown, source) {
   // Fast mode lists input and output. Caching multipliers apply on top of it, the page says, so its
   // cache prices keep the model's own ratio of each cache price to its input price.
   for (const [name, input, output] of table(lines, '### Fast mode pricing', FAST_HEADER)) {
-    const m = model(name);
-    if (m === null || m.tier !== null) changed(`fast mode row "${name}" is not a current model.`);
+    const m = model(name, source.names, joined);
+    if (m === null) continue;
+    if (m.tier !== null) changed(`fast mode row "${name}" is not a current model.`);
     const standard = found.get(m.id);
     if (!standard) changed(`fast mode lists ${name}, which has no standard price.`);
     const fast = dollars(input);
@@ -163,23 +203,33 @@ export function pricesFromPage(markdown, source) {
       output_tokens: dollars(output),
     });
   }
+  if (found.size === 0) changed('no model on the page is in the Models API.');
   const geo = GEO.exec(markdown.replaceAll('\n', ' '));
   if (!geo) changed('the data residency multiplier is not where it was.');
   // The smallest per_tokens, a power of ten from one million, that makes every price whole cents.
   const places = Math.max(...[...found.values()].flatMap((row) => Object.values(row).map((d) => (d.split('.')[1] ?? '').length)));
+  if (places > 6) changed('a price has more than six decimal places.');
   const perTokens = 1_000_000n * 10n ** BigInt(Math.max(0, places - 2));
   /** @type {Record<string, Record<string, number>>} */
   const models = {};
   for (const [key, row] of found) {
     models[key] = Object.fromEntries(Object.entries(row).map(([category, d]) => [category, cents(d, perTokens)]));
   }
+  const { url = PRICING_PAGE, read, sha256, models: modelsSha, etag, lastModified } = source;
   return {
-    version: `anthropic-${source.read}`,
+    version: `anthropic-${read}`,
     currency: 'USD',
     per_tokens: Number(perTokens),
-    source: { url: PRICING_PAGE, read: source.read, sha256: source.sha256 },
+    source: {
+      url,
+      read,
+      sha256,
+      ...(etag !== undefined && { etag }),
+      ...(lastModified !== undefined && { last_modified: lastModified }),
+      ...(modelsSha !== undefined && { models: { sha256: modelsSha, joined } }),
+    },
     models,
-    aliases: { ...DATED_IDS },
+    aliases: Object.fromEntries(Object.entries(DATED_IDS).filter(([, id]) => found.has(id))),
     long_prompt: longPrompt,
     inference_geo: { us: geo[1] },
   };
@@ -200,6 +250,7 @@ function ratioTimes(a, b, c) {
     return { num: BigInt(whole + fraction), den: 10n ** BigInt(fraction.length) };
   };
   const [x, y, z] = [parts(a), parts(b), parts(c)];
+  if (z.num === 0n) changed(`a fast mode price is scaled by a zero input price.`);
   const scale = 10n ** 12n;
   const num = x.num * y.num * z.den * scale;
   const den = x.den * y.den * z.num;

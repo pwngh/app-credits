@@ -10,6 +10,7 @@ import { PriceError, appCredits, presets, priceTable, rateTable } from '@pwngh/a
 
 import { pricesFromPage } from '../src/anthropic-page.js';
 import { ANTHROPIC_PRICES, canonical, quote } from '../src/prices.js';
+import { NAMES } from './fakes.js';
 import { eachCredits } from './stores.js';
 
 const PAGE = new URL('./fixtures/anthropic-pricing-2026-12-02.md', import.meta.url);
@@ -47,7 +48,7 @@ test('the shipped Anthropic table is the pricing page read on December 2, 2026',
   const markdown = readFileSync(PAGE, 'utf8');
   const sha256 = createHash('sha256').update(markdown).digest('hex');
   const shipped = JSON.parse(readFileSync(ANTHROPIC_PRICES, 'utf8'));
-  assert.equal(canonical(pricesFromPage(markdown, { read: '2026-12-02', sha256 })), canonical(shipped));
+  assert.equal(canonical(pricesFromPage(markdown, { read: '2026-12-02', sha256, names: NAMES })), canonical(shipped));
   assert.equal(shipped.source.url, 'https://platform.claude.com/docs/en/about-claude/pricing.md');
   assert.equal(shipped.source.read, '2026-12-02');
   // The table parses and every model it lists has all five prices.
@@ -64,11 +65,12 @@ test('the shipped Anthropic table is the pricing page read on December 2, 2026',
 
 test('a pricing page that changed is refused, not guessed at', () => {
   const markdown = readFileSync(PAGE, 'utf8');
-  const source = { read: '2026-12-02', sha256: 'x' };
+  const source = { read: '2026-12-02', sha256: 'x', names: NAMES };
   const mutations = {
     'a renamed column': markdown.replace('| Cache hits and refreshes |', '| Cache reads |'),
     'a missing column': markdown.replace('| Model | Base input tokens | 5m cache writes |', '| Model | Base input tokens |'),
-    'a new model': markdown.replace('| Claude Opus 5 |', '| Claude Opus 6 |'),
+    'a new modifier section': markdown.replace('### Batch processing', '### Priority Tier pricing\n\nA 2x multiplier.\n\n### Batch processing'),
+    'a modifier section gone': markdown.replace('### Long context pricing', 'Long context pricing'),
     'exponent notation': markdown.replace('| Claude Opus 5.5 | $4 / MTok', '| Claude Opus 5.5 | $4e0 / MTok'),
     'a price per thousand tokens': markdown.replace('| Claude Opus 5.5 | $4 / MTok', '| Claude Opus 5.5 | $4 / KTok'),
     'a reworded data residency rule': markdown.replace('incurs a 1.1x multiplier', 'incurs a multiplier'),
@@ -175,7 +177,7 @@ test('malformed tables are refused', () => {
 });
 
 test('appCredits quotes with the shipped Anthropic table and at-cost rates by default', async () => {
-  const credits = await appCredits();
+  const credits = await appCredits({ prices: { worker: false } });
   try {
     // Opus 5.5: 1,000 input tokens at $4 and 500 output tokens at $20 per million is 1.4 cents.
     const q = credits.quote('claude-opus-5-5', { input_tokens: 1000, output_tokens: 500 });
@@ -188,7 +190,7 @@ test('appCredits quotes with the shipped Anthropic table and at-cost rates by de
     await credits.close();
   }
   // Tables already read by priceTable and rateTable are taken as they are.
-  const own = await appCredits({ prices: priceTable(ANTHROPIC_PRICES), rates: rateTable({ version: 'mine', credit_usd: '0.001', multiplier: '3' }) });
+  const own = await appCredits({ prices: { pin: priceTable(ANTHROPIC_PRICES) }, rates: rateTable({ version: 'mine', credit_usd: '0.001', multiplier: '3' }) });
   try {
     assert.equal(own.quote('claude-opus-5-5', { input_tokens: 1000, output_tokens: 500 }).credits, 42);
   } finally {
@@ -206,7 +208,7 @@ eachCredits('charge prices a call from its usage and keeps the pricing in the jo
     model: 'claude-opus-5-5',
     providerUsd: '0.014',
     creditUsd: '0.01',
-    prices: { version: 'anthropic-2026-12-02', sha256: credits.prices.sha256 },
+    prices: { version: 'anthropic-2026-12-02', sha256: credits.prices.current().prices.sha256 },
     rates: { version: 'at-cost', sha256: credits.rates.sha256 },
   });
   assert.deepEqual(await credits.charge('u1', 'claude-opus-5-5', usage, { key: 'call_1' }), { ...charged, replayed: true });

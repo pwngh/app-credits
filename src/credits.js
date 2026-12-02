@@ -1,15 +1,21 @@
 // @ts-check
 // The front door: appCredits() and its verbs, on top of economy-lab.
 
+import { EventEmitter } from 'node:events';
+
 import { promo, refund as refund_, spend, spendable, toAmount, topUp } from '@pwngh/economy-lab';
 
 import { app, openEconomy } from './helpers.js';
+import { DEFAULTS, livePrices } from './live/index.js';
+import { memoryPriceStore, postgresPriceStore } from './live/store.js';
 import { presets } from './presets/index.js';
-import { ANTHROPIC_PRICES, AT_COST, decimal, plus, priceTable, quote, rateTable, toDecimal } from './prices.js';
+import { ANTHROPIC_PRICES, AT_COST, PriceError, decimal, plus, priceTable, quote, rateTable, rawTable, toDecimal } from './prices.js';
 
 /** @import { Amount, Boot, Clock, Outcome, Store } from '@pwngh/economy-lab' */
 /** @import { Preset } from './helpers.js' */
-/** @import { Quote, Ratio, Usage } from './prices.js' */
+/** @import { LivePrices, LiveSettings } from './live/index.js' */
+/** @import { PriceStore } from './live/store.js' */
+/** @import { PriceTable, Pricing, Quote, Rates, Ratio, Usage } from './prices.js' */
 
 /**
  * How a charged model call was priced, kept with the spend in the journal.
@@ -17,7 +23,8 @@ import { ANTHROPIC_PRICES, AT_COST, decimal, plus, priceTable, quote, rateTable,
  * @property {string} model
  * @property {string} providerUsd What the provider charged the app, as an exact decimal in USD.
  * @property {string} creditUsd What one credit was worth in USD.
- * @property {{ version: string, sha256: string }} prices The provider price table.
+ * @property {{ version: string, sha256: string }} prices The provider price snapshot.
+ * @property {string} [basis] The SHA-256 of the snapshot derived rates followed, when it was not `prices`.
  * @property {{ version: string, sha256: string }} rates The app's rates.
  */
 
@@ -47,12 +54,13 @@ const CALL = 'app-credits:call:';
  * @param {string} sku
  * @returns {CallPricing | null}
  */
-function pricing(sku) {
+export function pricing(sku) {
   if (!sku.startsWith(CALL)) return null;
   try {
     const call = JSON.parse(sku.slice(CALL.length));
     const fields = ['model', 'providerUsd', 'creditUsd'];
-    return fields.every((f) => typeof call?.[f] === 'string') && typeof call.prices?.sha256 === 'string' && typeof call.rates?.sha256 === 'string' ? call : null;
+    const named = typeof call?.prices?.sha256 === 'string' && typeof call.rates?.sha256 === 'string' && ['string', 'undefined'].includes(typeof call.basis);
+    return fields.every((f) => typeof call?.[f] === 'string') && named ? call : null;
   } catch {
     return null;
   }
@@ -68,11 +76,65 @@ const HOUSE = 'app-credits';
  * @property {string | Store} [database] A PostgreSQL URL loaded with economy-lab's schema, or an
  *   economy-lab store. Default: an in-memory journal, lost when the process stops.
  * @property {Clock} [clock] Clock to use. Default: wall time.
- * @property {string | URL | object} [prices] The provider's prices: a path to a price table file, or the
- *   table. Default: the Anthropic table App Credits ships.
+ * @property {PricesOptions} [prices] Provider prices. Default: live, starting from the Anthropic
+ *   table App Credits ships.
  * @property {string | URL | object} [rates] What the app charges, in credits: a path or the object.
  *   Default: one credit is one US cent, at the provider's cost.
  */
+
+/**
+ * Provider prices: pinned to one table, or live. Live settings are in `LiveSettings`.
+ * @typedef {Partial<LiveSettings> & { pin?: string | URL | object, worker?: boolean }} PricesOptions
+ *   `pin` is a price table, or a path to one, and turns live prices off. `worker: false` leaves the
+ *   price jobs to another process, which calls `credits.prices.start()`. Default true.
+ */
+
+/**
+ * What `credits.on` can listen to. Each listener gets one object with the details.
+ * @typedef {'prices.changed' | 'prices.applied' | 'prices.held' | 'prices.disagree' | 'prices.source_changed'
+ *   | 'prices.fetch_failed' | 'prices.drift' | 'prices.stale'} PriceEvent
+ */
+
+/**
+ * Prices pinned to one table: nothing is fetched and nothing changes them.
+ * @param {PriceTable} table
+ * @param {Rates} rates
+ * @param {PriceStore | null} store Keeps the table so `prices:verify` can find what receipts name.
+ * @returns {Promise<LivePrices>}
+ */
+async function pinned(table, rates, store) {
+  await store?.transaction(Date.now(), async (tx) => {
+    await tx.put('prices', rawTable(table));
+    await tx.put('rates', rawTable(rates));
+  });
+  /** @type {Pricing} */
+  const at = Object.freeze({ prices: table, basis: table, rates });
+  const off = async () => {
+    throw new PriceError('REFUSED', 'Prices are pinned, so live prices are off.');
+  };
+  const idle = async () => ({ status: 'pinned' });
+  return {
+    live: false,
+    current: () => at,
+    async at({ prices, basis = prices }) {
+      if (prices !== table.sha256 || basis !== table.sha256) throw new PriceError('REFUSED', `Prices are pinned to ${table.sha256}.`);
+      return at;
+    },
+    missing: () => undefined,
+    refresh: idle,
+    reconcile: idle,
+    tick: idle,
+    status: off,
+    approve: off,
+    freeze: off,
+    unfreeze: off,
+    rollback: off,
+    set: off,
+    start: () => () => undefined,
+    stop: () => undefined,
+    settle: async () => undefined,
+  };
+}
 
 /**
  * A user's balance in credits.
@@ -166,8 +228,13 @@ function requireText(value, name) {
  * Opens App Credits: an economy-lab journal with a preset's settings and the verbs an app calls.
  * @param {AppCreditsOptions} [options]
  */
-export async function appCredits({ preset = 'ai', database, clock, prices, rates } = {}) {
-  const tables = { prices: priceTable(prices ?? ANTHROPIC_PRICES), rates: rateTable(rates ?? AT_COST) };
+export async function appCredits({ preset = 'ai', database, clock, prices = {}, rates } = {}) {
+  const ownRates = rateTable(rates ?? AT_COST);
+  const allowed = new Set([...Object.keys(DEFAULTS), 'pin', 'worker']);
+  if (typeof prices !== 'object' || prices === null || Array.isArray(prices) || Object.keys(prices).some((k) => !allowed.has(k))) {
+    throw new TypeError(`prices takes ${[...allowed].join(', ')}. A price table goes in { pin }.`);
+  }
+  const { pin, worker = true, ...settings } = prices;
   const chosen = typeof preset === 'string' ? presets[/** @type {keyof typeof presets} */ (preset)] : preset;
   if (!chosen) throw new TypeError(`Unknown preset ${String(preset)}. Choose one of: ${Object.keys(presets).join(', ')}.`);
   /** @type {Boot} */
@@ -176,6 +243,39 @@ export async function appCredits({ preset = 'ai', database, clock, prices, rates
       ? await openEconomy(chosen, { env: { DATABASE_URL: database }, clock })
       : await openEconomy(chosen, { store: database, clock });
   const { economy, ports } = engine;
+  const events = new EventEmitter();
+  // Snapshots live beside the journal when it is in PostgreSQL, and in memory otherwise.
+  const store = typeof database === 'string' ? await postgresPriceStore({ url: database }) : memoryPriceStore();
+  /** @type {LivePrices} */
+  let live;
+  try {
+    live =
+      pin === undefined
+        ? await livePrices({ store, seed: priceTable(ANTHROPIC_PRICES), rates: ownRates, clock: ports.clock, settings, emit: (name, detail) => events.emit(name, detail) })
+        : await pinned(priceTable(pin), ownRates, typeof database === 'string' ? store : null);
+  } catch (error) {
+    await store.close();
+    await economy.close();
+    throw error;
+  }
+  if (worker) live.start();
+
+  /**
+   * Prices a call at `pricing`, or at the current prices. A model with no current price asks the
+   * worker to read the pricing page again; the call is still refused.
+   * @param {string} model
+   * @param {Usage} usage
+   * @param {Pricing} [pricing]
+   * @returns {Quote}
+   */
+  function priced(model, usage, pricing) {
+    try {
+      return quote(pricing ?? live.current(), model, usage);
+    } catch (error) {
+      if (pricing === undefined && error instanceof PriceError && error.code === 'MISSING_PRICE') live.missing();
+      throw error;
+    }
+  }
 
   /**
    * The receipt for one committed transaction, read back from the journal.
@@ -413,7 +513,9 @@ export async function appCredits({ preset = 'ai', database, clock, prices, rates
      * @param {string} user The wallet that pays.
      * @param {string} model The model ID the call used.
      * @param {Usage} usage The response's `usage`.
-     * @param {{ key: string }} options `key` names this charge; a refund names it too.
+     * @param {{ key: string, pricing?: Pricing }} options `key` names this charge; a refund names it
+     *   too. `pricing`, from `credits.prices.current()` when the call began, charges it at the
+     *   prices it was held at. Default: the current prices.
      * @returns {Promise<Receipt>}
      */
     async charge(user, model, usage, options) {
@@ -421,11 +523,18 @@ export async function appCredits({ preset = 'ai', database, clock, prices, rates
       requireText(user, 'user');
       const key = requireText(given.key, 'key');
       requireText(model, 'model');
-      const q = quote(tables, model, usage);
+      const q = priced(model, usage, given.pricing);
       // Only a rounding mode other than the default ceil can price a call at zero credits.
       if (q.minor === 0n) throw new AppCreditsError('INVALID_AMOUNT', 'The call rounds to 0 credits at these rates; nothing is charged or recorded.');
       /** @type {CallPricing} */
-      const call = { model, providerUsd: q.providerUsd, creditUsd: tables.rates.creditUsdText, prices: q.prices, rates: q.rates };
+      const call = {
+        model,
+        providerUsd: q.providerUsd,
+        creditUsd: ownRates.creditUsdText,
+        prices: q.prices,
+        ...(q.basis.sha256 !== q.prices.sha256 && { basis: q.basis.sha256 }),
+        rates: q.rates,
+      };
       // A replay must be this same call: the same wallet, credits and provider cost.
       const same = (/** @type {Receipt} */ r) =>
         r.kind === 'spend' && r.order === key && r.item === model && r.credits === -q.credits && r.call?.providerUsd === q.providerUsd;
@@ -436,18 +545,37 @@ export async function appCredits({ preset = 'ai', database, clock, prices, rates
 
     balance,
 
-    /** The provider price table and the app's rates in use. */
-    prices: tables.prices,
-    rates: tables.rates,
+    /**
+     * Provider prices: `current()` and `at()` for pricing calls, the operator commands (`approve`,
+     * `freeze`, `unfreeze`, `rollback`, `set`), `status()`, and the jobs (`refresh`, `reconcile`,
+     * `tick`, `start`, `stop`).
+     */
+    /** @type {LivePrices} */
+    prices: live,
+
+    /** The app's rates. */
+    rates: ownRates,
 
     /**
      * Prices one model call from its usage: the credits to charge and the provider's cost. Throws a
      * `PriceError` with `MISSING_PRICE` when the model, a used category or a modifier has no price.
      * @param {string} model The model ID.
      * @param {Usage} usage The response's `usage`, or a worst case in the same shape.
+     * @param {{ pricing?: Pricing }} [options] `pricing` prices the call at what it was held at.
      * @returns {Quote}
      */
-    quote: (model, usage) => quote(tables, model, usage),
+    quote: (model, usage, { pricing } = {}) => priced(model, usage, pricing),
+
+    /**
+     * Listens for an event, such as `prices.held`. Returns a function that stops listening.
+     * @param {PriceEvent} event
+     * @param {(detail: Record<string, unknown>) => void} listener
+     * @returns {() => void}
+     */
+    on(event, listener) {
+      events.on(event, listener);
+      return () => events.off(event, listener);
+    },
 
     /**
      * Totals model calls charged in a time range: what users paid against what the provider cost.
@@ -514,8 +642,13 @@ export async function appCredits({ preset = 'ai', database, clock, prices, rates
       return Promise.all(newest.map(([id, postedAt]) => receipt(id, postedAt, user, false)));
     },
 
-    /** Closes the journal. */
-    close: () => economy.close(),
+    /** Stops the price jobs and closes the journal. */
+    async close() {
+      live.stop();
+      await live.settle();
+      await store.close();
+      await economy.close();
+    },
   };
 }
 
