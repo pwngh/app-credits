@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { presets } from '@pwngh/app-credits';
 import { eachStore } from './stores.js';
 
-eachStore('api usage: three charges, 88 left, an 89-unit job refused', presets['api-usage'], async (economy) => {
-  const result = await presets['api-usage'].example(economy);
+eachStore('ai: three charges, 88 left, an 89-credit job refused', presets.ai, async (economy) => {
+  const result = await presets.ai.example(economy);
   assert.deepEqual(result.statuses, [
     'committed',
     'committed',

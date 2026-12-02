@@ -1,13 +1,13 @@
 // @ts-check
-// The one package a host app installs. It re-exports @pwngh/economy-lab and adds the presets.
+// The one package a host app installs: appCredits() and its verbs. economy-lab is reached
+// through `credits.engine`.
 
-import apiUsage from './presets/api-usage.js';
-import game from './presets/game.js';
-import marketplace from './presets/marketplace.js';
-import tipping from './presets/tipping.js';
-
-export * from '@pwngh/economy-lab';
+export { AppCreditsError, appCredits } from './credits.js';
 export * from './helpers.js';
+export { presets } from './presets/index.js';
 
-/** The presets `npm start` offers, by name. doc/gaps.md lists the dropped ones. */
-export const presets = { marketplace, tipping, game, 'api-usage': apiUsage };
+/** @typedef {import('./credits.js').AppCredits} AppCredits */
+/** @typedef {import('./credits.js').AppCreditsOptions} AppCreditsOptions */
+/** @typedef {import('./credits.js').Balance} Balance */
+/** @typedef {import('./credits.js').ErrorCode} ErrorCode */
+/** @typedef {import('./credits.js').Receipt} Receipt */

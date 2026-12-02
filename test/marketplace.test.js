@@ -1,7 +1,9 @@
 // @ts-check
 import assert from 'node:assert/strict';
 
-import { DAY_MS, app, credits, presets, requestPayout } from '@pwngh/app-credits';
+import { credits, requestPayout } from '@pwngh/economy-lab';
+
+import { DAY_MS, app, presets } from '@pwngh/app-credits';
 import { eachStore } from './stores.js';
 
 /**

@@ -67,21 +67,21 @@ jobs:
             grep -q 'App running' "$dir/run.log" && grep -Eq "$want" "$dir/run.log"
           }
           declare -A receipt=(
+            [ai]='Credits left +88 credits'
             [marketplace]='Buyer has left +700 credits'
             [tipping]='Fan keeps +150 credits'
             [game]='Player has left +380 coins'
-            [api-usage]='Units left +88 units'
           )
-          for preset in marketplace tipping game api-usage; do
+          for preset in ai marketplace tipping game; do
             echo "::group::$preset, cold"
             git clone -q "file://$GITHUB_WORKSPACE" "$RUNNER_TEMP/$preset"
             export npm_config_cache="$RUNNER_TEMP/npm-cache-$preset"
             until_running "$RUNNER_TEMP/$preset" "${receipt[$preset]}" --preset "$preset"
             echo '::endgroup::'
           done
-          echo '::group::marketplace, second run: asks nothing'
-          until_running "$RUNNER_TEMP/marketplace" "${receipt[marketplace]}"
-          if grep -q 'Which preset' "$RUNNER_TEMP/marketplace/run.log"; then exit 1; fi
+          echo '::group::ai, second run: asks nothing'
+          until_running "$RUNNER_TEMP/ai" "${receipt[ai]}"
+          if grep -q 'Which preset' "$RUNNER_TEMP/ai/run.log"; then exit 1; fi
           echo '::endgroup::'
       - name: Ctrl-C during the install, then a rerun
         shell: bash
