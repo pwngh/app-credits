@@ -17,7 +17,7 @@ const dir = mkdtempSync(join(tmpdir(), 'app-credits-types-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const CONSUMER = `import { AppCreditsError, PriceError, appCredits, openEconomy, presets, priceTable, rateTable } from '@pwngh/app-credits';
-import type { AppCredits, Balance, ErrorCode, PriceTable, Preset, Quote, Rates, Receipt, ReceiptRow } from '@pwngh/app-credits';
+import type { AppCredits, Balance, ErrorCode, PriceEvent, PriceTable, Preset, Pricing, PricesOptions, Quote, Rates, Receipt, ReceiptRow } from '@pwngh/app-credits';
 
 declare const databaseUrl: string | undefined;
 const credits: AppCredits = await appCredits({ preset: 'ai' });
@@ -45,7 +45,19 @@ const margin = await credits.margin({ from: 0, to: new Date() });
 const marginUsd: string = margin.marginUsd;
 const table: PriceTable = priceTable({ version: 'v', currency: 'USD', per_tokens: 1000000, models: {} });
 const rates: Rates = rateTable({ version: 'r', credit_usd: '0.01', multiplier: '1.5' });
-const priced = await appCredits({ prices: table, rates: { version: 'r', credit_usd: '0.01' } });
+const priced = await appCredits({ prices: { pin: table }, rates: { version: 'r', credit_usd: '0.01' } });
+const live: PricesOptions = { discount: '0.8', unconfirmed: 'refuse', expired: 'refuse', vetoMs: 60_000, worker: false };
+const held: Pricing = credits.prices.current();
+const atHold: Quote = credits.quote('claude-opus-5-5', { input_tokens: 1 }, { pricing: held });
+const later: Pricing = await credits.prices.at({ prices: atHold.prices.sha256 });
+await credits.charge('u1', 'claude-opus-5-5', { input_tokens: 1 }, { key: 'call_2', pricing: later });
+const event: PriceEvent = 'prices.held';
+const stop: () => void = credits.on(event, (detail) => console.log(detail.key));
+const status = await credits.prices.status();
+await credits.prices.approve(status.held[0].id, { actor: 'ops', reason: 'checked the page' });
+await credits.prices.freeze({ actor: 'ops', reason: 'incident' });
+await credits.prices.rollback(status.active, { actor: 'ops', reason: 'bad change' });
+console.log(live, stop, atHold.basis.sha256, status.pending?.effectiveAt);
 console.log(usd, pricedBy, marginUsd, rates.rounding, priced, PriceError);
 const engine = credits.engine.economy;
 const rows: ReceiptRow[] = (await presets.game.example(engine)).rows;
@@ -69,6 +81,14 @@ const minor: bigint = balance.available;
 await credits.charge('u1', { input_tokens: 1 }, 'claude-opus-5-5', { key: 'k' });
 // @ts-expect-error the provider cost is an exact decimal string, not a float
 const float: number = quote.providerUsd;
+// @ts-expect-error a price table is pinned with { pin }
+await appCredits({ prices: table });
+// @ts-expect-error an operator command names its reason
+await credits.prices.approve(1, { actor: 'ops' });
+// @ts-expect-error events are named
+credits.on('prices.nope', () => undefined);
+// @ts-expect-error expired prices are charged or refused
+await appCredits({ prices: { expired: 'maybe' } });
 // @ts-expect-error there is no loyalty preset in this version
 presets.loyalty;
 // @ts-expect-error economy-lab is reached through credits.engine, not re-exported

@@ -30,11 +30,11 @@ Charging a model call by its exact usage (`meter`) needs economy-lab 0.8.0's par
 
 It is new and small on purpose. These are the measurements so far:
 
-- `npm test` runs 27 tests, and 27 pass with 0 skipped. They are each preset's test and six tests of the verbs, each on memory and on PostgreSQL 16, two more tests of the verbs, three startup tests and two tests of the packed TypeScript types.
+- `npm test` runs 69 tests, and 69 pass with 0 skipped. They are each preset's test and six tests of the verbs, each on memory and on PostgreSQL 16, two more tests of the verbs, ten tests of prices and rates (one on both stores), 23 tests of live prices (ten on both stores), nine tests of the hardened price reader, three startup tests and two tests of the packed TypeScript types.
 - CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 0.63 to 0.85 seconds, install included. A second run, which asks nothing, took 0.22 seconds.
 - CI also stops `npm start` with Ctrl-C while `npm ci` is running and checks that the next run installs and starts.
 - On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 0.96, 1.01 and 0.99 seconds. Warm starts took 0.17 to 0.18 seconds.
-- `npm run size` counts 1,513 lines of code in 19 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.8%.
+- `npm run size` counts 5,662 lines of code in 31 files, tests included. economy-lab at `aa24e76`, the revision this work started from, has 182,216 lines in 751 code files. That is 0.8%.
 - A clean install is 18 packages, TypeScript and Node's types included. economy-lab's own lockfile has 490.
 
 ## Quick start
@@ -127,12 +127,35 @@ const { call } = await credits.charge('u1', 'claude-opus-5-5', usage, { key: 'ca
 console.log(call.providerUsd, call.prices.version); // 0.014 anthropic-2026-12-02
 ```
 
-- **The shipped prices** are `prices/anthropic.json`, built from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing.md) as read on December 2, 2026. The file names the page and the date. `npm run prices:check` reads the page again and prints what changed; it never writes the file. Pass `prices` to use your own table.
-- **Rates** mark up the provider's cost (`multiplier`, with `credit_usd` the value of one credit), or set credits per `per_tokens` tokens for a model's categories. Without `rates`, one credit is one US cent at cost.
+- **Rates** mark up the provider's cost (`multiplier`, with `credit_usd` the value of one credit), or set credits per `per_tokens` tokens for a model's categories. `cost: 'actual'` marks up what the account's bill says it pays instead of the list price. `floor` keeps every call at or above a multiple of its provider cost. Without `rates`, one credit is one US cent at cost.
 - **The math** is exact integers with `@pwngh/money`. Every category of a call is summed first, then rounded once, up by default (`rounding` in the rates).
 - **A missing price** for a model, a category the call used or a modifier refuses the call with `MISSING_PRICE`. Nothing is priced at zero.
-- **Covered:** cache writes by TTL, cache reads, fast mode, Claude Haiku 5.5's prompts over 100,000 tokens and US-only inference. Server tools such as web search have no price in the shipped table, so a call that used one is refused.
-- **`charge`** spends the quoted credits. Its receipt's `call` keeps the provider's cost in USD and the version and SHA-256 of both tables. **`margin({ from, to })`** totals what users paid against what the provider cost.
+- **Covered:** cache writes by TTL, cache reads, fast mode, Claude Haiku 5.5's prompts over 100,000 tokens and US-only inference. Batch, Priority Tier and server tools such as web search are refused.
+- **`charge`** spends the quoted credits. Its receipt's `call` keeps the provider's cost in USD and the SHA-256 of the prices and rates that priced it. **`margin({ from, to })`** totals what users paid against what the provider cost.
+
+### Live prices
+
+Prices are live by default. Nobody keeps a table by hand: App Credits reads Anthropic's own sources, and every change passes a gate before it prices a call.
+
+- **The list price.** A worker in the app's process reads [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing.md) as Markdown when the app starts and once a day, and joins its model names to IDs through the Models API. It needs `ANTHROPIC_API_KEY`. A call that names a model with no price is refused and asks the worker to read the page again.
+- **The bill.** With `ANTHROPIC_ADMIN_KEY` set, a second daily job reads the account's usage and cost reports. A row the bill agrees with is confirmed, at list price or at the `discount` you set. Use a dedicated Admin key and rotate it.
+- **The gate.** A change applies after a one-hour veto window. It is held for an operator instead when a model or price is removed, a price goes to zero or outside plausible bounds, a price falls over 50% or rises over 3x, a row changes twice in 24 hours, or the bill has confirmed the row and doesn't agree yet. An increase in derived rates waits seven days unless approved.
+- **The first prices** are `prices/anthropic.json`, built from the page as read on December 2, 2026. `npm run prices:check` reads the page again and prints what changed (it needs `ANTHROPIC_API_KEY`); it never writes the file.
+- **Pin** prices to one table and turn all of this off with `prices: { pin: './prices.json' }`.
+- **A call keeps its prices.** `credits.prices.current()` is what a call is held at, and `quote` and `charge` take it as `pricing`, so a change in the middle of a call doesn't touch it.
+
+```js
+credits.on('prices.held', (held) => console.log(held.id, held.key, held.reasons));
+const { held } = await credits.prices.status();
+await credits.prices.approve(held[0].id, { actor: 'ops@example.com', reason: 'matches the page' });
+```
+
+- **Operators** also have `freeze`, `unfreeze`, `rollback(hash)` and `set(table)`, each with an `actor` and a `reason`.
+- **Events:** `prices.changed` when a change is announced, `prices.applied` when it takes effect, `prices.held`, `prices.disagree`, `prices.source_changed` when the page changed shape, `prices.fetch_failed`, `prices.drift` when the computed and billed cost differ by over 1%, and `prices.stale` after seven days without a good read. Past 30 days, `expired: 'refuse'` refuses calls.
+- **Storage.** Snapshots are append-only, named by the SHA-256 of their canonical JSON and hash-chained. With `database` set to a PostgreSQL URL they sit in App Credits' own tables beside the journal; otherwise in memory. `npm run prices:verify` recomputes the chains and checks every charged call against them.
+- **Another process** can run the jobs: pass `prices: { worker: false }` and call `credits.prices.start()` there.
+
+[doc/security/prices.md](doc/security/prices.md) has the threat model, each control and the risks that remain.
 
 ## What it will not do
 
@@ -149,6 +172,7 @@ These were in the first plan and are cut. None of them is built:
 ## Docs
 
 - [doc/gaps.md](doc/gaps.md) says what economy-lab 0.7.0 would need for the two dropped presets.
+- [doc/security/prices.md](doc/security/prices.md) is the threat model for live prices.
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 - [economy-lab](https://github.com/pwngh/economy-lab) has the ledger, its API and its history.
 

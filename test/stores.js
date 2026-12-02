@@ -76,7 +76,7 @@ export function eachCredits(title, preset, run) {
   for (const [name, open] of stores) {
     test(`${title} (${name})`, async () => {
       const clock = testClock();
-      const credits = await appCredits({ preset, database: await open(clock), clock });
+      const credits = await appCredits({ preset, database: await open(clock), clock, prices: { worker: false } });
       try {
         await run(credits, clock);
       } finally {

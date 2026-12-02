@@ -25,7 +25,8 @@
     "build:types": "tsc -p tsconfig.build.json",
     "prepack": "npm run build:types",
     "size": "node scripts/size.mjs",
-    "prices:check": "node scripts/prices.mjs check"
+    "prices:check": "node scripts/prices.mjs check",
+    "prices:verify": "node scripts/prices.mjs verify"
   },
   "dependencies": {
     "@pwngh/economy-lab": "0.7.0",
