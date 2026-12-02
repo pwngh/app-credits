@@ -30,6 +30,7 @@ import { divRound } from '@pwngh/money';
  * @typedef {object} Rates
  * @property {string} version
  * @property {Ratio} creditUsd What one credit is worth in USD.
+ * @property {string} creditUsdText The same, as the decimal string the rates gave.
  * @property {Ratio | null} multiplier The default markup on provider cost, or null for none.
  * @property {Readonly<Record<string, RateRow>>} models By model ID.
  * @property {Rounding} rounding How the one rounding per call goes. Default `ceil`.
@@ -254,6 +255,7 @@ export function rateTable(source) {
   return Object.freeze({
     version,
     creditUsd: credit,
+    creditUsdText: /** @type {string} */ (creditUsd),
     multiplier: multiplier === undefined ? null : decimal(multiplier, 'multiplier'),
     models: Object.freeze(rows),
     rounding: /** @type {Rounding} */ (rounding),
@@ -319,10 +321,10 @@ const gcd = (a, b) => (b === 0n ? a : gcd(b, a % b));
  * @param {Ratio} b
  * @returns {Ratio}
  */
-function plus(a, b) {
+export function plus(a, b) {
   const num = a.num * b.den + b.num * a.den;
   const den = a.den * b.den;
-  const g = gcd(num, den) || 1n;
+  const g = gcd(num < 0n ? -num : num, den) || 1n;
   return { num: num / g, den: den / g };
 }
 
@@ -331,7 +333,7 @@ function plus(a, b) {
  * @param {Ratio} value
  * @returns {string}
  */
-function toDecimal(value) {
+export function toDecimal(value) {
   let places = 0n;
   let den = value.den;
   while (den % 2n === 0n || den % 5n === 0n) {

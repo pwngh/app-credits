@@ -6,10 +6,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { PriceError, appCredits, priceTable, rateTable } from '@pwngh/app-credits';
+import { PriceError, appCredits, presets, priceTable, rateTable } from '@pwngh/app-credits';
 
 import { pricesFromPage } from '../src/anthropic-page.js';
 import { ANTHROPIC_PRICES, canonical, quote } from '../src/prices.js';
+import { eachCredits } from './stores.js';
 
 const PAGE = new URL('./fixtures/anthropic-pricing-2026-12-02.md', import.meta.url);
 
@@ -187,4 +188,37 @@ test('appCredits quotes with the shipped Anthropic table and at-cost rates by de
   } finally {
     await own.close();
   }
+});
+
+eachCredits('charge prices a call from its usage and keeps the pricing in the journal', presets.ai, async (credits, clock) => {
+  await credits.add('u1', 10, { key: 'evt_1' });
+  const usage = { input_tokens: 1000, output_tokens: 500 };
+  const charged = await credits.charge('u1', 'claude-opus-5-5', usage, { key: 'call_1' });
+  assert.equal(charged.credits, -1.4);
+  assert.equal(charged.item, 'claude-opus-5-5');
+  assert.deepEqual(charged.call, {
+    model: 'claude-opus-5-5',
+    providerUsd: '0.014',
+    creditUsd: '0.01',
+    prices: { version: 'anthropic-2026-12-02', sha256: credits.prices.sha256 },
+    rates: { version: 'at-cost', sha256: credits.rates.sha256 },
+  });
+  assert.deepEqual(await credits.charge('u1', 'claude-opus-5-5', usage, { key: 'call_1' }), { ...charged, replayed: true });
+  assert.deepEqual((await credits.history('u1'))[0], charged);
+  // An unpriced model is refused before anything is written.
+  await assert.rejects(() => credits.charge('u1', 'claude-opus-9', usage, { key: 'call_2' }), /No USD price/);
+  clock.advance(1000);
+  await credits.charge('u1', 'claude-haiku-5-5', { input_tokens: 20_000, output_tokens: 2000 }, { key: 'call_3' });
+  await credits.refund('call_3', undefined, { key: 'r_1' });
+  assert.deepEqual(await credits.balance('u1'), { available: 8.6, held: 0, pending: 0 });
+  // Haiku 5.5 cost 0.3 cents, refunded; Opus 5.5 cost 1.4 cents and was charged 1.4 credits at cost.
+  assert.deepEqual(await credits.margin({ from: 0, to: clock.now() + 1 }), {
+    calls: 2,
+    refunded: 1,
+    credits: 1.4,
+    chargedUsd: '0.014',
+    providerUsd: '0.017',
+    marginUsd: '-0.003',
+  });
+  assert.equal((await credits.margin({ from: clock.now(), to: clock.now() + 1 })).calls, 1);
 });
