@@ -100,15 +100,15 @@ Without `database`, the journal is in memory. The preset defaults to `ai`; pass 
 | Verb | Does |
 | --- | --- |
 | `add(user, amount, { key, reason })` | Adds credits, such as a paid top-up or a grant. `reason` is recorded with them. |
-| `spend(user, amount, { key, item, member })` | Charges a fixed price. `member` names who in a team spent it. |
-| `refund(orderKey, amount?, { key })` | Refunds a spend, named by its key. Only in full until economy-lab 0.8.0. |
+| `spend(user, amount, { key, item, member })` | Charges a fixed price. `member` names who in a team spent it; the item stays the wallet's. |
+| `refund(orderKey, amount?, { key, reason })` | Refunds a spend, named by its key. Only in full until economy-lab 0.8.0. |
 | `balance(user)` | `{ available, held, pending }` in credits. |
-| `history(user, { limit })` | Receipts, newest first. Default limit 50. |
+| `history(user, { limit })` | Receipts, newest first. All of them unless `limit` is set. |
 
-- **Keys.** Every write needs a `key`. A retry with the same key returns the first receipt with `replayed: true` and writes nothing. A key reused for a different call is refused with `KEY_REUSED`.
+- **Keys.** Every write needs a `key`, and keys are per verb. A retry with the same key returns the first receipt with `replayed: true` and writes nothing. A key reused for a different call is refused with `KEY_REUSED`. An order is refunded once; a second refund of it returns the first.
 - **Amounts** are numbers of credits. The precision is economy-lab's minor unit, 0.01 credit. An amount with more decimals is refused with `INVALID_AMOUNT`, never rounded.
 - **Refusals** throw an `AppCreditsError` with a `code`, and nothing is written. `INSUFFICIENT_CREDITS` carries the balance and the amount needed.
-- **Receipts** are read back from the committed journal: `id`, `kind`, `user`, `credits` (the change to the balance), `order`, `item`, `reason`, `member`, `at` and `replayed`.
+- **Receipts** are read back from the committed journal: `id`, `kind`, `user`, `credits` (the change to the balance), `order`, `item`, `reason`, `member`, `seller`, `at` and `replayed`.
 - **Balances.** `pending` is credits added under a reason the preset makes wait, such as a card payment that can still be disputed. Under `ai` nothing waits. `held` is for metered calls in flight, and stays 0 until `meter` lands.
 - **economy-lab** is reached through `credits.engine`, which holds the economy, its worker and its ports.
 

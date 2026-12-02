@@ -16,6 +16,35 @@ const MINOR = 100n;
 const HOUSE = 'app-credits';
 
 /**
+ * What starts a sku that carries more than the item. economy-lab 0.7.0 keeps no free-form data on
+ * a spend, so the receipt's extra fields ride in the sku, which the sale record stores in the same
+ * transaction as the posting.
+ */
+const DETAILED = 'app-credits:';
+
+/**
+ * What a spend's sku records.
+ * @typedef {object} SaleDetail
+ * @property {string} item
+ * @property {string} [member]
+ * @property {string} [seller]
+ */
+
+/**
+ * The sku for a spend: the item alone, or the item with its member and seller.
+ * @param {SaleDetail} detail
+ * @returns {string}
+ */
+const toSku = (detail) => (Object.keys(detail).length === 1 ? detail.item : `${DETAILED}${JSON.stringify(detail)}`);
+
+/**
+ * What a spend's sku records.
+ * @param {string} sku
+ * @returns {SaleDetail}
+ */
+const fromSku = (sku) => (sku.startsWith(DETAILED) ? JSON.parse(sku.slice(DETAILED.length)) : { item: sku });
+
+/**
  * What `appCredits` takes.
  * @typedef {object} AppCreditsOptions
  * @property {string | Preset} [preset] A preset name or object. Default: `ai`.
@@ -44,8 +73,16 @@ const HOUSE = 'app-credits';
  * @property {string | null} item What a spend bought.
  * @property {string | null} reason Why credits were added or refunded.
  * @property {string | null} member Who in the user's team made the spend, when one was named.
+ * @property {string | null} seller Who was paid for the spend, when not the app.
  * @property {string} at When it committed, as an ISO 8601 time.
  * @property {boolean} replayed True when this call's key was seen before and nothing new posted.
+ */
+
+/**
+ * What `refund` takes.
+ * @typedef {object} RefundOptions
+ * @property {string} key Names this refund.
+ * @property {string} [reason] Recorded with the refund.
  */
 
 /**
@@ -135,6 +172,7 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
     const kind = meta.kind === 'topUp' ? 'add' : String(meta.kind);
     const order = typeof meta.orderId === 'string' ? meta.orderId : null;
     const sale = kind === 'spend' && order !== null ? await ports.store.sales.get(order) : null;
+    const detail = sale ? fromSku(sale.sku) : null;
     const reason = kind === 'add' ? meta.source : meta.reason;
     return {
       id,
@@ -142,9 +180,10 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
       user,
       credits: fromMinor(minor),
       order,
-      item: sale?.sku ?? null,
+      item: detail?.item ?? null,
       reason: typeof reason === 'string' ? reason : null,
-      member: typeof meta.giftTo === 'string' ? meta.giftTo : null,
+      member: detail?.member ?? null,
+      seller: detail?.seller ?? null,
       at: new Date(postedAt).toISOString(),
       replayed,
     };
@@ -245,18 +284,20 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
      * @param {string} user
      * @param {number} amount Credits, with at most two decimals.
      * @param {{ key: string, reason?: string }} options `key` names this call: a retry with it returns
-     *   the first receipt. `reason` is recorded with the credits; the preset can make some reasons
-     *   wait before they clear. Default `add`.
+     *   the first receipt. Keys are per verb. `reason` is recorded with the credits; the preset can
+     *   make some reasons wait before they clear. Default `add`.
      * @returns {Promise<Receipt>}
      */
-    async add(user, amount, { key, reason = 'add' }) {
+    async add(user, amount, options) {
+      const given = /** @type {Partial<typeof options>} */ (options ?? {});
+      const reason = given.reason ?? 'add';
       requireText(user, 'user');
-      requireText(key, 'key');
+      const key = requireText(given.key, 'key');
       const credits = toCredits(amount);
       return write(
         topUp({ idempotencyKey: `add:${key}`, actor: app, userId: user, amount: credits, source: requireText(reason, 'reason') }),
         user,
-        (r) => r.kind === 'add' && r.credits === amount,
+        (r) => r.kind === 'add' && r.credits === amount && r.reason === reason,
       );
     },
 
@@ -266,13 +307,21 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
      * @param {number} amount Credits, with at most two decimals.
      * @param {{ key: string, item: string, member?: string, seller?: string }} options `key` names this
      *   spend; a refund names it too. `item` is what was bought. `member` names who in the user's team
-     *   spent it. `seller` gets the price after the preset's fee; by default the app keeps it all.
+     *   spent it; the item still belongs to `user`. `seller` gets the price after the preset's fee; by
+     *   default the app keeps it all.
      * @returns {Promise<Receipt>}
      */
-    async spend(user, amount, { key, item, member, seller = HOUSE }) {
+    async spend(user, amount, options) {
+      const given = /** @type {Partial<typeof options>} */ (options ?? {});
+      const { member, seller } = given;
       requireText(user, 'user');
-      requireText(key, 'key');
-      requireText(item, 'item');
+      const key = requireText(given.key, 'key');
+      const item = requireText(given.item, 'item');
+      if (item.startsWith(DETAILED)) throw new AppCreditsError('INVALID_INPUT', `An item may not start with ${DETAILED}.`);
+      /** @type {SaleDetail} */
+      const detail = { item };
+      if (member !== undefined) detail.member = requireText(member, 'member');
+      if (seller !== undefined) detail.seller = requireText(seller, 'seller');
       const price = toCredits(amount);
       return write(
         spend({
@@ -280,26 +329,31 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
           actor: app,
           orderId: key,
           buyerId: user,
-          sku: item,
+          sku: toSku(detail),
           price,
-          recipients: [{ sellerId: seller, shareBps: 10_000 }],
-          ...(member !== undefined && member !== user && { giftTo: requireText(member, 'member') }),
+          recipients: [{ sellerId: seller ?? HOUSE, shareBps: 10_000 }],
         }),
         user,
-        (r) => r.kind === 'spend' && r.order === key && r.credits === -amount && r.item === item,
+        (r) =>
+          r.kind === 'spend' && r.order === key && r.credits === -amount && r.item === item && r.member === (member ?? null) && r.seller === (seller ?? null),
       );
     },
 
     /**
-     * Refunds a spend in full. A partial refund needs economy-lab 0.8.0 and is refused until then.
+     * Refunds a spend in full: `refund(orderKey, { key })`, or `refund(orderKey, amount, { key })`. A
+     * partial refund needs economy-lab 0.8.0 and is refused until then.
      * @param {string} orderKey The key the spend used.
-     * @param {number | undefined} amount Credits to refund. Leave it out, or pass the full price.
-     * @param {{ key: string, reason?: string }} options `key` names this refund.
+     * @param {number | RefundOptions | undefined} amountOrOptions Credits to refund, which must be the
+     *   full price for now, or the options.
+     * @param {RefundOptions} [moreOptions] The options, when an amount comes before them.
      * @returns {Promise<Receipt>}
      */
-    async refund(orderKey, amount, { key, reason }) {
+    async refund(orderKey, amountOrOptions, moreOptions) {
+      const [amount, options] = typeof amountOrOptions === 'object' && amountOrOptions !== null ? [undefined, amountOrOptions] : [amountOrOptions, moreOptions];
+      const given = /** @type {Partial<RefundOptions>} */ (options ?? {});
+      const reason = given.reason;
       requireText(orderKey, 'orderKey');
-      requireText(key, 'key');
+      const key = requireText(given.key, 'key');
       const sale = await ports.store.sales.get(orderKey);
       if (sale === null) throw new AppCreditsError('UNKNOWN_ORDER', `No spend has the key ${orderKey}.`, { order: orderKey });
       if (amount !== undefined && toCredits(amount).minor !== sale.price.minor) {
@@ -310,6 +364,7 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
       return write(
         refund({ idempotencyKey: `refund:${key}`, actor: app, orderId: orderKey, ...(reason !== undefined && { reason }) }),
         sale.buyerId,
+        // An order is refunded once. A refund under a new key returns that first refund, whatever its reason.
         (r) => r.kind === 'refund' && r.order === orderKey,
       );
     },
@@ -319,10 +374,10 @@ export async function appCredits({ preset = 'ai', database, clock } = {}) {
     /**
      * A user's receipts, newest first, read from the committed journal.
      * @param {string} user
-     * @param {{ limit?: number }} [options] At most this many. Default 50.
+     * @param {{ limit?: number }} [options] At most this many. Default: all of them.
      * @returns {Promise<Receipt[]>}
      */
-    async history(user, { limit = 50 } = {}) {
+    async history(user, { limit = Infinity } = {}) {
       requireText(user, 'user');
       const range = { from: 0, to: ports.clock.now() + 1 };
       /** @type {Map<string, number>} */

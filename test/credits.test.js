@@ -37,13 +37,15 @@ eachCredits('add, spend, refund, balance and history, with retries', presets.ai,
   assert.equal(spent.item, 'summary');
   assert.equal(spent.order, 'job_1');
   assert.equal(spent.member, null);
+  assert.equal(spent.seller, null);
   assert.deepEqual(await credits.spend('u1', 4.25, { key: 'job_1', item: 'summary' }), { ...spent, replayed: true });
   assert.deepEqual(await credits.balance('u1'), { available: 95.75, held: 0, pending: 0 });
 
-  const refunded = await credits.refund('job_1', undefined, { key: 'r_1', reason: 'bad answer' });
+  const refunded = await credits.refund('job_1', { key: 'r_1', reason: 'bad answer' });
   assert.equal(refunded.kind, 'refund');
   assert.equal(refunded.credits, 4.25);
   assert.equal(refunded.order, 'job_1');
+  assert.deepEqual(await credits.refund('job_1', { key: 'r_1', reason: 'bad answer' }), { ...refunded, replayed: true });
   // A second refund of the same order, under a new key, returns the first one.
   assert.equal((await credits.refund('job_1', 4.25, { key: 'r_2' })).id, refunded.id);
   assert.deepEqual(await credits.balance('u1'), { available: 100, held: 0, pending: 0 });
@@ -79,6 +81,12 @@ eachCredits('a key reused for a different call is refused, not answered with the
   await credits.spend('u1', 5, { key: 'job_1', item: 'chat' });
   await refused(() => credits.spend('u1', 6, { key: 'job_1', item: 'chat' }), 'KEY_REUSED');
   await refused(() => credits.spend('u1', 5, { key: 'job_1', item: 'image' }), 'KEY_REUSED');
+  await refused(() => credits.spend('u1', 5, { key: 'job_1', item: 'chat', member: 'bob' }), 'KEY_REUSED');
+  await refused(() => credits.spend('u1', 5, { key: 'job_1', item: 'chat', seller: 'creator' }), 'KEY_REUSED');
+  await refused(() => credits.add('u1', 50, { key: 'evt_1', reason: 'promo' }), 'KEY_REUSED');
+  await credits.spend('u1', 2, { key: 'job_2', item: 'chat' });
+  await credits.refund('job_2', { key: 'r_1' });
+  await refused(() => credits.refund('job_1', { key: 'r_1' }), 'KEY_REUSED');
   assert.deepEqual(await credits.balance('u1'), { available: 45, held: 0, pending: 0 });
   assert.deepEqual(await credits.balance('u2'), { available: 0, held: 0, pending: 0 });
 });
@@ -92,13 +100,18 @@ eachCredits('refunds: unknown orders, and partial refunds before economy-lab 0.8
   assert.deepEqual(await credits.balance('u1'), { available: 12, held: 0, pending: 0 });
 });
 
-eachCredits('a member is named on the receipt of a team spend', presets.ai, async (credits) => {
+eachCredits('a member is named on the receipt of a team spend, and the wallet owns the item', presets.ai, async (credits) => {
   await credits.add('acme', 30, { key: 'evt_1' });
   const spent = await credits.spend('acme', 3, { key: 'job_1', item: 'chat', member: 'alice' });
   assert.equal(spent.member, 'alice');
   assert.equal(spent.user, 'acme');
+  assert.equal(spent.item, 'chat');
   assert.equal((await credits.history('acme'))[0].member, 'alice');
-  assert.deepEqual(await credits.balance('acme'), { available: 27, held: 0, pending: 0 });
+  assert.equal(await credits.engine.economy.read.entitled('acme', 'chat'), false);
+  assert.equal((await credits.spend('acme', 1, { key: 'job_2', item: 'chat', member: 'acme' })).member, 'acme');
+  assert.deepEqual(await credits.balance('acme'), { available: 26, held: 0, pending: 0 });
+  await credits.refund('job_1', { key: 'r_1' });
+  assert.deepEqual(await credits.balance('acme'), { available: 29, held: 0, pending: 0 });
 });
 
 const clearing = {
@@ -124,6 +137,10 @@ test('bad input is refused before anything is written', async () => {
       await refused(() => credits.add('u1', /** @type {number} */ (amount), { key: `k${String(amount)}` }), 'INVALID_AMOUNT');
     }
     await refused(() => credits.add('u1', 5, /** @type {{ key: string }} */ ({})), 'MISSING_KEY');
+    const none = /** @type {{ key: string, item: string }} */ (/** @type {unknown} */ (undefined));
+    await refused(() => credits.add('u1', 5, none), 'MISSING_KEY');
+    await refused(() => credits.spend('u1', 5, none), 'MISSING_KEY');
+    await refused(() => credits.refund('job_1', none), 'MISSING_KEY');
     await refused(() => credits.add('', 5, { key: 'k' }), 'INVALID_INPUT');
     await refused(() => credits.spend('u1', 5, { key: 'k', item: '' }), 'INVALID_INPUT');
     assert.deepEqual(await credits.history('u1'), []);

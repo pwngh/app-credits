@@ -79,9 +79,9 @@ jobs:
             until_running "$RUNNER_TEMP/$preset" "${receipt[$preset]}" --preset "$preset"
             echo '::endgroup::'
           done
-          echo '::group::ai, second run: asks nothing'
-          until_running "$RUNNER_TEMP/ai" "${receipt[ai]}"
-          if grep -q 'Which preset' "$RUNNER_TEMP/ai/run.log"; then exit 1; fi
+          echo '::group::marketplace, second run: asks nothing'
+          until_running "$RUNNER_TEMP/marketplace" "${receipt[marketplace]}"
+          if grep -q 'Which preset' "$RUNNER_TEMP/marketplace/run.log"; then exit 1; fi
           echo '::endgroup::'
       - name: Ctrl-C during the install, then a rerun
         shell: bash

@@ -23,7 +23,8 @@ declare const databaseUrl: string | undefined;
 const credits: AppCredits = await appCredits({ preset: 'ai' });
 const added: Receipt = await credits.add('u1', 100, { key: 'evt_1', reason: 'purchase' });
 const spent: Receipt = await credits.spend('u1', 4.25, { key: 'job_1', item: 'summary', member: 'alice' });
-const refunded: Receipt = await credits.refund('job_1', undefined, { key: 'r_1' });
+const refunded: Receipt = await credits.refund('job_1', { key: 'r_1' });
+const again: Receipt = await credits.refund('job_1', 4.25, { key: 'r_1', reason: 'bad answer' });
 const balance: Balance = await credits.balance('u1');
 const available: number = balance.available + balance.held + balance.pending;
 const history: Receipt[] = await credits.history('u1', { limit: 10 });
@@ -41,7 +42,7 @@ const rows: ReceiptRow[] = (await presets.game.example(engine)).rows;
 const preset: Preset = presets.tipping;
 const custom = await appCredits({ preset: { ...presets.ai, config: { platformFeeBps: 500 } }, database: databaseUrl });
 const opened = await openEconomy(presets.marketplace);
-console.log(added, refunded, available, history, member, rows, preset.name, custom, opened.worker);
+console.log(added, refunded, again, available, history, member, rows, preset.name, custom, opened.worker);
 await credits.close();
 
 // @ts-expect-error every write needs a key
@@ -92,13 +93,12 @@ test('a strict TypeScript project types the packed tarball and refuses wrong cal
   );
   // tsc prints nothing and exits 0 only when every @ts-expect-error line was an error.
   const tsc = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
-  let output = '';
   try {
-    output = run(process.execPath, [tsc, '-p', dir], dir);
+    assert.equal(run(process.execPath, [tsc, '-p', dir], dir), '');
   } catch (error) {
-    output = /** @type {{ stdout: string }} */ (error).stdout;
+    // Show the compiler's errors, not only that it exited nonzero.
+    assert.fail(/** @type {{ stdout?: string }} */ (error).stdout || String(error));
   }
-  assert.equal(output, '');
 });
 
 test('the declarations export exactly the values the package exports', async () => {
