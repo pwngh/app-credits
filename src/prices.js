@@ -428,7 +428,10 @@ export function quote({ prices, rates }, model, usage) {
   };
 }
 
-/** The Anthropic price table App Credits ships, built from Anthropic's pricing page. */
+/**
+ * The Anthropic price table App Credits ships, built from Anthropic's pricing page.
+ * @type {URL}
+ */
 export const ANTHROPIC_PRICES = new URL('../prices/anthropic.json', import.meta.url);
 
 /** Rates when the app names none: one credit is one US cent, charged at the provider's cost. */
