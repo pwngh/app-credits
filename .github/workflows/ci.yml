@@ -103,10 +103,11 @@ jobs:
           wait "$pid" || true
           cat stopped.log
           test ! -f node_modules/.package-lock.json
-          setsid npm start --silent < /dev/null > rerun.log 2>&1 &
+          npm start --silent < /dev/null > rerun.log 2>&1 &
           pid=$!
           for _ in $(seq 1 600); do grep -q 'App running' rerun.log && break; sleep 0.1; done
-          kill -INT -- "-$pid"; wait "$pid" || true
+          pkill -INT -f 'node start.mjs' || true
+          wait "$pid" || true
           cat rerun.log
           grep -q 'Installing dependencies' rerun.log
           grep -q 'App running' rerun.log
