@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
+          node-version-file: packages/economy-edge/.nvmrc
       - run: npm ci
       - run: npm run check
       - run: npm run build
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
+          node-version-file: packages/pwngh-money/.node-version
       - run: npm ci
       - run: npm run check
       - run: npm run emit -- out

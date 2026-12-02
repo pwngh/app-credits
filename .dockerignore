@@ -15,3 +15,6 @@ backups
 .env
 .env.*
 !.env.example
+packages/economy-edge
+packages/pwngh-money
+archive
