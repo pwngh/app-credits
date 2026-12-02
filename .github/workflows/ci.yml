@@ -81,7 +81,7 @@ jobs:
           done
           echo '::group::marketplace, second run: asks nothing'
           until_running "$RUNNER_TEMP/marketplace" "${receipt[marketplace]}"
-          ! grep -q 'Which preset' "$RUNNER_TEMP/marketplace/run.log"
+          if grep -q 'Which preset' "$RUNNER_TEMP/marketplace/run.log"; then exit 1; fi
           echo '::endgroup::'
       - name: Ctrl-C during the install, then a rerun
         shell: bash
@@ -93,9 +93,11 @@ jobs:
           export npm_config_cache="$RUNNER_TEMP/npm-cache-interrupted"
           setsid npm start --silent < /dev/null > stopped.log 2>&1 &
           pid=$!
-          for _ in $(seq 1 300); do pgrep -f 'npm ci' > /dev/null && break; sleep 0.01; done
-          pgrep -f 'npm ci'
-          kill -INT -- "-$pid"; wait "$pid" || true
+          for _ in $(seq 1 300); do pgrep -g "$pid" -f 'npm ci' > /dev/null && break; sleep 0.01; done
+          pgrep -g "$pid" -f 'npm ci'
+          kill -INT -- "-$pid"
+          for _ in $(seq 1 100); do pgrep -g "$pid" > /dev/null || break; sleep 0.1; done
+          wait "$pid" || true
           cat stopped.log
           test ! -f node_modules/.package-lock.json
           setsid npm start --silent < /dev/null > rerun.log 2>&1 &

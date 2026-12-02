@@ -23,9 +23,10 @@ export const formatReceipt = (title, rows) => {
   return [title, '', ...rows.map(([label, value]) => `  ${label.padEnd(width)}  ${value}`)].join('\n');
 };
 
-/** Serves a preset's API on host:port and runs its worker. Resolves once it is listening. */
+/** Serves a preset's API on 127.0.0.1 and runs its worker. Resolves once it is listening. */
 // Loopback only: the API trusts the actor each request names.
-export async function serve(preset, { port, host = '127.0.0.1', env = process.env }) {
+export async function serve(preset, { port, env = process.env }) {
+  const host = '127.0.0.1';
   const { economy, worker, ports } = await openEconomy(preset, { env });
   // Development trusts the actor named in each request. There is no production sign-in here.
   const api = createApi({ economy, ports, authenticate: false });
@@ -40,8 +41,9 @@ export async function serve(preset, { port, host = '127.0.0.1', env = process.en
           duplex: 'half',
         }),
       );
+      const bytes = Buffer.from(await response.arrayBuffer());
       res.writeHead(response.status, Object.fromEntries(response.headers));
-      res.end(Buffer.from(await response.arrayBuffer()));
+      res.end(bytes);
     } catch (error) {
       console.error(error);
       if (!res.headersSent) res.writeHead(500);
