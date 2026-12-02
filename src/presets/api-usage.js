@@ -1,5 +1,5 @@
 // @ts-check
-// An API or SaaS app: customers prepay units and each job spends some.
+// An API or software-as-a-service app, where customers prepay units and each job spends some.
 
 import { app, balances, moved, submitAll } from '../helpers.js';
 /** @import { Preset } from '../helpers.js' */
@@ -25,7 +25,7 @@ export default /** @satisfies {Preset} */ ({
   name: 'api-usage',
   label: 'API usage: spend prepaid units per job',
   config: { platformFeeBps: 10_000 },
-  /** 100 prepaid units, three 4-unit jobs with the third replayed, then an 89-unit job. */
+  /** Prepays 100 units, runs three 4-unit jobs with the third replayed, then tries an 89-unit job. */
   async example(economy) {
     const { outcomes, statuses } = await submitAll(economy, [
       topUp({

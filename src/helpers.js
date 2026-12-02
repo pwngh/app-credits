@@ -61,7 +61,7 @@ export const whole = (amount) => amount.minor / 100n;
 export const app = systemActor('app-credits');
 
 /**
- * Warnings and errors to stderr; routine worker lines stay quiet.
+ * Prints warnings and errors to stderr and drops the worker's routine lines.
  * @type {Logger}
  */
 const logger = {
@@ -87,7 +87,7 @@ export async function openEconomy(preset, { env = {}, store, clock } = {}) {
 }
 
 /**
- * Balances right now, in whole credits: `platform`, then each user's spendable balance and
+ * Reads balances in whole credits: `platform`, then each user's spendable balance and
  * `<user> earned`.
  * @param {Economy} economy
  * @param {readonly string[]} users

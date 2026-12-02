@@ -16,19 +16,19 @@ that prints a receipt from its own ledger.
 </div>
 
 <p align="center">
-  <img src="doc/assets/demo.svg" width="665" alt="A terminal: a clean clone runs npm start, installs 15 packages, asks which preset, picks 1, prints a marketplace receipt read from the journal and App running at http://127.0.0.1:3000">
+  <img src="doc/assets/demo.svg" width="665" alt="A terminal where a clean clone runs npm start, installs 15 packages, asks which preset, picks 1, prints a marketplace receipt read from the journal and App running at http://127.0.0.1:3000">
 </p>
 <p align="center"><sub>Real output from a clean clone with an empty npm cache on December 2, 2026. The answer typed was 1. Only npm's progress spinner is removed.</sub></p>
 
 ## What this is
 
-App Credits is a small app on top of [`@pwngh/economy-lab`](https://github.com/pwngh/economy-lab), pinned to exactly 0.7.0. economy-lab is the ledger: double-entry, append-only, with safe retries. App Credits picks its settings for one kind of business, runs its HTTP API and worker, and shows what a sale looks like in the journal. economy-lab's history lives in its own repository.
+App Credits is a small app on top of [`@pwngh/economy-lab`](https://github.com/pwngh/economy-lab), pinned to exactly 0.7.0. economy-lab is the ledger: double-entry, append-only, with safe retries. App Credits picks its settings for one kind of business, runs its HTTP API and worker, and shows what a sale looks like in the journal. economy-lab's history is in its own repository.
 
 ## Does it actually work?
 
-It is new, and small on purpose. This is what stands behind it today:
+It is new and small on purpose. These are the measurements so far:
 
-- `npm test` runs 11 tests in CI, 11 pass, 0 skipped: each kept preset's test on memory and on PostgreSQL 16, plus three startup tests.
+- `npm test` runs 11 tests in CI, and 11 pass with 0 skipped. They are each kept preset's test on memory and on PostgreSQL 16, plus three startup tests.
 - CI starts each preset from its own clean clone with an empty npm cache and checks its receipt line. On GitHub's ubuntu-26.04 runner with Node 22.18.0, each reached "App running" in 0.85 to 0.96 seconds, install included. A second run, which asks nothing, took 0.32 seconds.
 - CI also stops `npm start` with Ctrl-C while `npm ci` is running and checks that the next run installs and starts.
 - On a MacBook Pro (Apple M1 Max, macOS 27.2.1, Node 22.23.0), three cold starts from a clean clone with an empty npm cache took 10.7, 0.8 and 0.8 seconds. Warm starts took 0.25 seconds.
@@ -48,8 +48,8 @@ npm start
 The first run installs, asks which preset you want, saves `app-credits.config.json`, starts the app and prints a receipt. Later runs ask nothing.
 
 - `npm start -- --preset game` skips the question. Without a terminal and without a config, `npm start` stops and names this flag.
-- `npm start -- --port 4000` picks the first port to try. A port in use moves to the next free one, and it says so.
-- The journal is in memory. To keep it, set `DATABASE_URL` to a PostgreSQL database loaded with economy-lab's schema (`node_modules/@pwngh/economy-lab/db/postgresql-schema.sql`).
+- `npm start -- --port 4000` picks the first port to try. If that port is in use, `npm start` takes the next free one and says so.
+- The journal is in memory. To keep it, set `DATABASE_URL` to a PostgreSQL database loaded with economy-lab's schema. The schema is in `node_modules/@pwngh/economy-lab/db/postgresql-schema.sql`.
 
 The app serves economy-lab's API. For example, a top-up:
 
@@ -64,10 +64,10 @@ Each preset is one file of economy-lab settings and one test. Each test runs on 
 
 | Preset | What its test proves |
 | --- | --- |
-| `marketplace` | A 1,000-credit purchase delivered twice and a 300-credit order replayed: one top-up, one charge, one item. Buyer 700, creator 270 pending for 7 days, platform 30. |
-| `tipping` | Buy 200 credits, tip 50, replay the tip: fan 150, creator 45 pending, platform 5. One tip, one fee. |
-| `game` | Fund 500 coins, buy a 120-coin sword and retry: 380 left, one sword. A 400-coin upgrade is refused. |
-| `api-usage` | 100 prepaid units, three 4-unit jobs with the third replayed: 88 left. An 89-unit job is refused and the balance stays at 88. |
+| `marketplace` | A 1,000-credit purchase delivered twice and a 300-credit order replayed. It ends with one top-up, one charge and one item. Buyer 700, creator 270 pending for 7 days, platform 30. |
+| `tipping` | Buy 200 credits, tip 50, replay the tip. Fan 150, creator 45 pending, platform 5. One tip, one fee. |
+| `game` | Fund 500 coins, buy a 120-coin sword and retry. 380 left, one sword. A 400-coin upgrade is refused. |
+| `api-usage` | 100 prepaid units, three 4-unit jobs with the third replayed. 88 left. An 89-unit job is refused and the balance stays at 88. |
 
 The online store and loyalty presets are dropped for now. economy-lab 0.7.0 has no partial refund and no redemption that pays no seller. [doc/gaps.md](doc/gaps.md) has the details.
 
@@ -101,13 +101,13 @@ These were in the first plan and are cut. None of them is built:
 - Retail awards, reservations and reversals.
 - Store purchase verification.
 - Compliance notes, a liability report or member data export.
-- Production gates. The server trusts the actor named in each request and has no sign-in. `NODE_ENV=production` only refuses to start without a config.
+- Production gates. The server trusts the actor named in each request and has no sign-in. `NODE_ENV=production` refuses to start without a config or without installed dependencies.
 
 ## Docs
 
-- [doc/gaps.md](doc/gaps.md): what economy-lab 0.7.0 would need for the two dropped presets.
+- [doc/gaps.md](doc/gaps.md) says what economy-lab 0.7.0 would need for the two dropped presets.
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
-- [economy-lab](https://github.com/pwngh/economy-lab): the ledger, its API and its history.
+- [economy-lab](https://github.com/pwngh/economy-lab) has the ledger, its API and its history.
 
 ## License
 

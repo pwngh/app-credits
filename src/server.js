@@ -46,13 +46,13 @@ export const formatReceipt = (title, rows) => {
 
 /**
  * Serves a preset's API on 127.0.0.1 and runs its worker. Resolves once it is listening.
+ * It listens on loopback only, because the API trusts the actor each request names.
  * @param {Preset} preset
  * @param {{ port: number, env?: EnvMap }} options `port` 0 takes any free port. `env` defaults to
  *   `process.env`.
  * @returns {Promise<RunningApp>}
  * @throws {NodeJS.ErrnoException} When the port can't be bound, such as `EADDRINUSE`.
  */
-// Loopback only: the API trusts the actor each request names.
 export async function serve(preset, { port, env = process.env }) {
   const host = '127.0.0.1';
   const { economy, worker, ports } = await openEconomy(preset, { env });
@@ -64,7 +64,7 @@ export async function serve(preset, { port, env = process.env }) {
       const response = await api(
         new Request(`http://${req.headers.host}${req.url}`, {
           method: req.method,
-          // Node's header record; each value reads as a string.
+          // Node's header record. Each value is read as a string.
           headers: /** @type {Record<string, string>} */ (req.headers),
           body,
           duplex: 'half',

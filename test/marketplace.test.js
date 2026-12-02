@@ -22,7 +22,7 @@ eachStore('marketplace: one top-up, one charge, one item', presets.marketplace, 
     creator: 0n,
     'creator earned': 270n,
   });
-  // Pending: the creator cannot cash out before day 7, and can at day 7.
+  // The earnings are pending. The creator cannot cash out before day 7, and can at day 7.
   clock.advance(7 * DAY_MS - 1);
   const early = await economy.submit(payout('payout:early'));
   assert.equal(early.status === 'rejected' && early.detail.reason, 'FUNDS_IMMATURE');

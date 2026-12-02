@@ -26,7 +26,8 @@ after(() => rmSync(dir, { recursive: true, force: true }));
  */
 
 /**
- * Runs npm start until it prints `until` (then sends Ctrl-C) or exits. Never a terminal.
+ * Runs npm start until it prints `until`, then sends Ctrl-C. It also stops when npm start exits,
+ * and it never runs in a terminal.
  * @param {readonly string[]} args
  * @param {{ env?: Record<string, string>, until?: string }} [options]
  * @returns {Promise<Run>}
@@ -35,7 +36,7 @@ function start(args, { env = {}, until } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['start.mjs', ...args], {
       cwd: dir,
-      // The memory journal: these tests are about startup, not storage.
+      // These tests use the memory journal, because they test startup, not storage.
       env: { ...process.env, DATABASE_URL: '', NODE_ENV: '', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
