@@ -1,5 +1,5 @@
 // @ts-check
-// A creator marketplace: buyers top up credits and buy items; the creator's share waits 7 days.
+// A creator marketplace, where buyers top up credits and buy items. The creator's share waits 7 days.
 
 import { app, balances, DAY_MS, horizons, moved, submitAll } from '../helpers.js';
 /** @import { Preset } from '../helpers.js' */
@@ -13,7 +13,7 @@ export default /** @satisfies {Preset} */ ({
     maturityHorizonMs: horizons(7 * DAY_MS),
     payoutMinimumEarnedMinor: 100n,
   },
-  /** A verified purchase delivered twice, then one item bought and the order replayed. */
+  /** Delivers a verified purchase twice, then buys one item and replays the order. */
   async example(economy) {
     const purchase = topUp({
       idempotencyKey: 'purchase:evt_1',

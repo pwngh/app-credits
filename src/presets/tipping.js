@@ -1,5 +1,5 @@
 // @ts-check
-// A tipping app: fans buy credits and tip creators; the platform keeps 10% of each tip.
+// A tipping app, where fans buy credits and tip creators. The platform keeps 10% of each tip.
 
 import { app, balances, DAY_MS, horizons, moved, submitAll } from '../helpers.js';
 /** @import { Preset } from '../helpers.js' */
@@ -12,7 +12,7 @@ export default /** @satisfies {Preset} */ ({
     platformFeeBps: 1_000,
     maturityHorizonMs: horizons(7 * DAY_MS),
   },
-  /** Buy 200 tip 50, and replay the tip. */
+  /** Buys 200 credits, tips 50 and replays the tip. */
   async example(economy) {
     const tip = spend({
       idempotencyKey: 'tip:tip_1',

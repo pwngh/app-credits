@@ -9,5 +9,5 @@ import tipping from './presets/tipping.js';
 export * from '@pwngh/economy-lab';
 export * from './helpers.js';
 
-/** The presets `npm start` offers, by name. Dropped ones are listed in doc/gaps.md. */
+/** The presets `npm start` offers, by name. doc/gaps.md lists the dropped ones. */
 export const presets = { marketplace, tipping, game, 'api-usage': apiUsage };

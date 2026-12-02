@@ -12,7 +12,7 @@ npm test
 npm run typecheck
 ```
 
-Node 22.18 or newer. To run the preset tests on PostgreSQL too, set `DATABASE_URL` to a database you can create schemas in. Each test makes its own schema and drops it.
+You need Node 22.18 or newer. To run the preset tests on PostgreSQL too, set `DATABASE_URL` to a database you can create schemas in. Each test makes its own schema and drops it.
 
 ## Rules
 

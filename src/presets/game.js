@@ -1,5 +1,5 @@
 // @ts-check
-// A game: players buy coins and spend them on items. Every coin spent goes to the game.
+// A game, where players buy coins and spend them on items. Every coin spent goes to the game.
 
 import { app, balances, moved, submitAll } from '../helpers.js';
 /** @import { Preset } from '../helpers.js' */
@@ -24,7 +24,7 @@ const buy = (sku, price) =>
 export default /** @satisfies {Preset} */ ({
   name: 'game',
   label: 'Game: buy coins for items and upgrades',
-  // The whole price is the platform's: the studio is the platform here, not a seller.
+  // The whole price goes to the platform, because the studio is the platform here and not a seller.
   config: { platformFeeBps: 10_000 },
   /** Fund a player with 500 coins, buy a sword twice, then try a 400-coin upgrade. */
   async example(economy) {

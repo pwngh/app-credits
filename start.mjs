@@ -1,6 +1,6 @@
 // @ts-check
-// npm start: install, ask one question, write the config, start the app, print a receipt.
-// Only Node's standard library is used until the install has finished.
+// npm start installs, asks one question, writes the config, starts the app and prints a receipt.
+// It uses only Node's standard library until the install has finished.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -94,12 +94,12 @@ let config = readConfig();
 const noAnswer = `No ${CONFIG}. Run npm start in a terminal, or pass --preset <name>.`;
 
 if (production) {
-  if (config === null) fail(`Refusing to start: NODE_ENV=production and no ${CONFIG}.`);
-  if (!installed()) fail('Refusing to start: dependencies are not installed. Production installs nothing.');
+  if (config === null) fail(`Refusing to start. NODE_ENV is production and there is no ${CONFIG}.`);
+  if (!installed()) fail('Refusing to start. The dependencies are not installed, and production installs nothing.');
 } else if (!options.preset && config === null && !stdin.isTTY) {
   fail(noAnswer);
 } else if (!installed()) {
-  console.log('Installing dependencies (npm ci)');
+  console.log('Installing dependencies with npm ci');
   const npm = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund'], {
     stdio: 'inherit',
   });

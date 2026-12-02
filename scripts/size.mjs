@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const files = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).trim().split('\n');
 const code = files.filter((file) => /\.m?js$/.test(file));
 /**
- * Lines in a file's text; a last line without a newline still counts.
+ * Counts the lines in a file's text. A last line without a newline still counts.
  * @param {string} text
  * @returns {number}
  */
